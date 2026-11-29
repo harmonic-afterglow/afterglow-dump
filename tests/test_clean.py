@@ -83,3 +83,31 @@ def test_the_original_is_never_replaced(tmp_path):
     source.write_bytes(dump())
     with pytest.raises(ValueError):
         clean.make_shareable(source, source)
+
+
+@pytest.mark.parametrize("skin, asked", [(61, True), (60, True), (62, True), (64, True),
+                                         (72, False), (37, False), (9, False)])
+def test_only_a_900_or_1100_backup_asks_for_a_name(tmp_path, skin, asked):
+    """Only the 900's and 1100's configurations record the owner's name and account."""
+    source = tmp_path / "backup.ezhex"
+    source.write_bytes(dump(skin=skin))
+    assert clean.records_owner(source) is asked
+
+
+def test_a_file_naming_no_skin_is_asked_about_to_be_safe(tmp_path):
+    source = tmp_path / "odd.ezhex"
+    source.write_bytes(b"<INFORMATION></INFORMATION>\r\nPK\x03\x04")
+    assert clean.records_owner(source)
+
+
+def test_a_remote_that_records_no_owner_still_loses_email_addresses(tmp_path):
+    payload = b"\x00\x01Living room TV\x00someone@mail.example.net\x00"
+    header = (f"<INFORMATION><INTENDEDVERSION><PROTOCOL>14</PROTOCOL><SKIN>72</SKIN>"
+              f"</INTENDEDVERSION><BINARYDATASIZE>{len(payload)}</BINARYDATASIZE>"
+              f"<CHECKSUM>{clean.checksum(payload)}</CHECKSUM></INFORMATION>\r\n").encode()
+    source, target = tmp_path / "650.ezhex", tmp_path / "copy.ezhex"
+    source.write_bytes(header + payload)
+    result = clean.make_shareable(source, target)
+    assert not result.records_owner
+    assert b"someone@" not in target.read_bytes()
+    assert len(clean._split(target.read_bytes())[1]) == len(payload)   # nothing moved

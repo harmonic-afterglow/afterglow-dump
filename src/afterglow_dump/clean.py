@@ -29,6 +29,10 @@ EMAIL = re.compile(rb"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 EMAIL_UTF16 = re.compile(rb"(?:[A-Za-z0-9._%+-]\x00)+@\x00(?:[A-Za-z0-9-]\x00)+"
                          rb"(?:\.\x00(?:[A-Za-z0-9-]\x00)+)+")
 _CLOSE = b"</INFORMATION>"
+# The remotes whose configuration records its owner - the name and Logitech account the
+# remote was set up with: the Harmony 900 (skins 60, 61) and 1100 (62, 63, 64). No other
+# remote's configuration has been found to carry them, so nobody else is asked for theirs.
+OWNER_SKINS = frozenset({60, 61, 62, 63, 64})
 
 
 class NotShareable(ValueError):
@@ -41,6 +45,7 @@ class Result:
     places: Counter = field(default_factory=Counter)         # the text removed -> how often
     found_elsewhere: int = 0            # matches the whole-file search replaced
     known_format: bool = False          # found the owner in a known location
+    records_owner: bool = True          # a 900 or 1100, whose configuration names its owner
 
     def lines(self) -> list[str]:
         """What was removed, as the person would read it: "First name: Ada (3 places)"."""
@@ -59,6 +64,19 @@ def _split(raw: bytes) -> tuple[bytes, bytes]:
     while start < len(raw) and raw[start] in (10, 13):
         start += 1
     return raw[:start], raw[start:]
+
+
+def skin(raw: bytes) -> int | None:
+    """The skin a configuration file's header names, or None."""
+    found = re.search(rb"<SKIN>\s*(\d+)\s*</SKIN>", raw[:4096])
+    return int(found.group(1)) if found else None
+
+
+def records_owner(source) -> bool:
+    """Whether the backup is from a remote whose configuration records its owner's name:
+    a 900 or 1100. A file whose header names no skin is treated as one, to be safe."""
+    found = skin(Path(source).read_bytes()[:4096])
+    return found is None or found in OWNER_SKINS
 
 
 def checksum(payload: bytes) -> int:
@@ -179,6 +197,8 @@ def make_shareable(source, target, extra: tuple[str, ...] = ()) -> Result:
     raw = Path(source).read_bytes()
     header, payload = _split(raw)
     result = Result()
+    found_skin = skin(header)
+    result.records_owner = found_skin is None or found_skin in OWNER_SKINS
     secrets = {value.strip() for value in extra if len(value.strip()) >= 3}
 
     archive = None

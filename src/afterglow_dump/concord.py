@@ -15,6 +15,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 from concurrent.futures import Future
 from pathlib import Path
 
@@ -28,12 +29,44 @@ LC_CALLBACK = ctypes.CFUNCTYPE(
     ctypes.c_uint32, ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32))
 STAGES = {7: "Identifying the remote", 14: "Reading the configuration"}
 
+LC_ERROR_CONNECT = 11
+LC_ERROR_UNSUPP = 15
+LC_ERROR_INVALID_CONFIG = 16
+LC_ERROR_CANCELLED = 19             # lc_cancel() stopped get_identity while it waited
+
+# Some remotes - a Monster AV-100 (an 880) so far - take requests only in the moment
+# after they are plugged in, and ignore everything after. So when a remote does not
+# answer, the person is asked to plug it in again, and it is asked the moment it is back:
+# the same as Afterglow does (its concord.py).
+REPLUG_HINT_AFTER_S = 5
+REPLUG_WAIT_S = 180
+REPLUG_REMIND_EVERY_S = 30
+REPLUG_HINT = "The remote has not answered yet. Still trying..."
+REPLUG_ASK = ("The remote did not answer. Some remotes only listen for a moment after "
+              "they are plugged in: unplug it and plug it back in, and Afterglow Dump will "
+              "connect as soon as it appears.")
+REPLUG_BACK = ("The remote was unplugged. Plug it back in, and Afterglow Dump will connect "
+               "as soon as it appears.")
+REPLUG_REMIND_UNPLUG = "Still waiting: unplug the remote and plug it back in ({left} left)."
+REPLUG_REMIND_PLUG = "Still waiting: plug the remote back in ({left} left)."
+NOT_CONNECTED = ("If the remote is plugged in, it has most likely not finished connecting "
+                 "yet. Wait a few seconds and try again; if it still will not connect after "
+                 "20 seconds, unplug it and plug it back in.")
+DAMAGED = ("The remote has no configuration that can be read: it is missing or damaged, "
+           "so there is nothing to back up. Nothing on it was changed.")
+UNREADABLE = ("This remote does not let its configuration be read back over USB, so it "
+              "cannot be backed up this way. Nothing on it was changed.")
+
 
 class NotAvailable(RuntimeError):
     pass
 
 
 class RemoteError(RuntimeError):
+    pass
+
+
+class Cancelled(RemoteError):
     pass
 
 
@@ -121,8 +154,27 @@ def _library():
         ):
             function = getattr(lib, name)
             function.restype, function.argtypes = restype, argtypes
+        # newer builds only: waiting for a remote to be plugged in again, and stopping
+        for name, restype, argtypes in (("lc_remote_present", ctypes.c_int, []),
+                                        ("lc_cancel", None, [ctypes.c_int])):
+            function = getattr(lib, name, None)
+            if function is not None:
+                function.restype, function.argtypes = restype, argtypes
         _lib = lib
     return _lib
+
+
+_cancelled = threading.Event()
+
+
+def cancel():
+    """Stop waiting for a remote that has not answered. Safe from any thread: it calls
+    the library directly, not through its thread, where it would wait behind the call it
+    is meant to stop."""
+    _cancelled.set()
+    lib = _lib
+    if lib is not None and hasattr(lib, "lc_cancel"):
+        lib.lc_cancel(1)
 
 
 def available() -> bool:
@@ -174,12 +226,96 @@ def _check(lib, err, what):
         raise RemoteError(f"{what}: {message.decode() if message else f'error {err}'}")
 
 
-def _dump(path: Path, on_progress) -> dict:
+class _Session:
+    """One connection: init_concord, get_identity and, if the remote does not answer,
+    waiting for it to be plugged in again."""
+
+    def __init__(self, lib, callback, on_wait):
+        self.lib, self.callback, self.on_wait = lib, callback, on_wait
+        self.open = False
+        self._next_reminder = 0.0
+
+    def connect(self):
+        err = self.lib.init_concord()
+        if err:
+            message = self.lib.lc_strerror(err)
+            raise RemoteError(f"Could not find the remote: "
+                              f"{message.decode() if message else f'error {err}'}"
+                              f"\n\n{NOT_CONNECTED}")
+        self.open = True
+
+    def close(self):
+        if self.open:
+            self.lib.deinit_concord()
+            self.open = False
+
+    def identify(self) -> int:
+        lib = self.lib
+        # Only for a remote on HID: the USB network remotes (900, 1000, 1100) are slow to
+        # answer for reasons of their own, and lc_remote_present does not see them.
+        waiting = (self.on_wait is not None and hasattr(lib, "lc_remote_present")
+                   and bool(lib.lc_remote_present()))
+        hint = threading.Timer(REPLUG_HINT_AFTER_S, self.on_wait, (REPLUG_HINT,))
+        if waiting:
+            hint.daemon = True
+            hint.start()
+        try:
+            err = lib.get_identity(self.callback, None)
+        finally:
+            hint.cancel()
+        if err not in (0, LC_ERROR_INVALID_CONFIG, LC_ERROR_CANCELLED) and waiting \
+                and not _cancelled.is_set():
+            err = self._after_replug(err)
+        if err == LC_ERROR_CANCELLED or (err and _cancelled.is_set()):
+            raise Cancelled("Cancelled.")
+        return err
+
+    def _pause(self, deadline, reminder):
+        if _cancelled.is_set():
+            raise Cancelled("Cancelled.")
+        now = time.monotonic()
+        if now > deadline:
+            raise RemoteError(f"The remote was not plugged back in within "
+                              f"{REPLUG_WAIT_S // 60} minutes.")
+        if now >= self._next_reminder:
+            self._next_reminder = now + REPLUG_REMIND_EVERY_S
+            left = round(deadline - now)
+            self.on_wait(reminder.format(left=f"{left // 60}:{left % 60:02d}"))
+        time.sleep(0.2)
+
+    def _after_replug(self, err) -> int:
+        """Wait for the person to plug the remote in again, and ask it the moment it is
+        back: the moment after a remote appears is when it listens."""
+        lib = self.lib
+        unplugged = err == LC_ERROR_CONNECT      # pulled out while libconcord waited
+        self.on_wait(REPLUG_BACK if unplugged else REPLUG_ASK)
+        self.close()
+        deadline = time.monotonic() + REPLUG_WAIT_S
+        self._next_reminder = time.monotonic() + REPLUG_REMIND_EVERY_S
+        if not unplugged:
+            while lib.lc_remote_present():
+                self._pause(deadline, REPLUG_REMIND_UNPLUG)
+        while not lib.lc_remote_present():
+            self._pause(deadline, REPLUG_REMIND_PLUG)
+        err = lib.init_concord()
+        if err:
+            return err
+        self.open = True
+        return lib.get_identity(self.callback, None)
+
+
+def _dump(path: Path, on_progress, on_wait=None) -> dict:
     lib = _library()
-    _check(lib, lib.init_concord(), "Could not find the remote")
+    _cancelled.clear()
+    if hasattr(lib, "lc_cancel"):
+        lib.lc_cancel(0)
+    callback = _callback(on_progress)
+    session = _Session(lib, callback, on_wait)
+    session.connect()
     try:
-        callback = _callback(on_progress)
-        _check(lib, lib.get_identity(callback, None), "Could not identify the remote")
+        err = session.identify()
+        if err != LC_ERROR_INVALID_CONFIG:
+            _check(lib, err, "Could not identify the remote")
 
         def text(value):
             return value.decode(errors="replace") if value else ""
@@ -188,16 +324,21 @@ def _dump(path: Path, on_progress) -> dict:
             "skin": lib.get_skin(), "arch": lib.get_arch(),
             "firmware": f"{lib.get_fw_ver_maj()}.{lib.get_fw_ver_min()}",
         }
+        if not identity["model"] or identity["model"] == "Unknown":
+            identity["model"] = model_name(identity["skin"]) or "Harmony remote"
         if path is None:
             return identity
+        if err == LC_ERROR_INVALID_CONFIG:
+            raise RemoteError(DAMAGED)
         if lib.is_config_dump_supported() != 0:
-            raise RemoteError(f"libconcord cannot read the configuration of a "
-                              f"{identity['model']}.")
+            raise RemoteError(UNREADABLE)
         blob = ctypes.POINTER(ctypes.c_uint8)()
         size = ctypes.c_uint32()
-        _check(lib, lib.read_config_from_remote(ctypes.byref(blob), ctypes.byref(size),
-                                                callback, None),
-               "Could not read the configuration")
+        err = lib.read_config_from_remote(ctypes.byref(blob), ctypes.byref(size),
+                                          callback, None)
+        if err == LC_ERROR_UNSUPP:
+            raise RemoteError(UNREADABLE)
+        _check(lib, err, "Could not read the configuration")
         try:
             with _staged() as staged:
                 # write_config_to_file adds the header the file needs to be read back.
@@ -209,14 +350,29 @@ def _dump(path: Path, on_progress) -> dict:
         identity["bytes"] = size.value
         return identity
     finally:
-        lib.deinit_concord()
+        session.close()
 
 
-def identify(on_progress=None) -> dict:
+# The names Logitech gave the skins libconcord has no name for, as Afterglow's
+# library/remotes/models.json lists them: what the window says it backed up.
+SKIN_NAMES = {
+    9: "Harmony 659", 44: "Harmony 720", 46: "Harmony 522", 58: "Harmony 620",
+    60: "Harmony 900", 61: "Harmony 900", 62: "Harmony 1100", 63: "Harmony 1100",
+    64: "Harmony 1100",
+}
+
+
+def model_name(skin) -> str | None:
+    return SKIN_NAMES.get(skin)
+
+
+def identify(on_progress=None, on_wait=None) -> dict:
     """What remote is plugged in: `{"mfg", "model", "skin", "arch", "firmware"}`."""
-    return _LibraryThread.call(_dump, None, on_progress)
+    return _LibraryThread.call(_dump, None, on_progress, on_wait)
 
 
-def dump(path, on_progress=None) -> dict:
-    """Read the remote's configuration into `path`; returns its identity and size."""
-    return _LibraryThread.call(_dump, Path(path), on_progress)
+def dump(path, on_progress=None, on_wait=None) -> dict:
+    """Read the remote's configuration into `path`; returns its identity and size.
+    ``on_wait(text)`` is told what to say while waiting for the remote; without it
+    nothing waits for a remote to be plugged in again."""
+    return _LibraryThread.call(_dump, Path(path), on_progress, on_wait)

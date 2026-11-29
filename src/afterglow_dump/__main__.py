@@ -32,7 +32,7 @@ def main(argv=None) -> int:
                 said.add(stage)
                 print(f"{stage}...")
         print("Connecting to the remote...")
-        identity = concord.dump(target, say)
+        identity = concord.dump(target, say, print)
         print(f"Saved a backup of your {identity['model']} ({identity['bytes']:,} bytes) "
               f"to {target}")
         return 0

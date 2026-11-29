@@ -11,8 +11,14 @@ people share help it support more remotes.
 1. Plug the remote in with its USB cable and wait until its screen says it is connected.
 2. Press **Back up my remote…** and choose where to save. This is your remote exactly as
    it is: keep it, it is how you get back to where you started. It is private.
-3. When the backup is saved, it offers to **make a copy to share**. You can type the name
-   and email you used with Logitech (optional) so it can look for them everywhere.
+3. When the backup is saved, it offers to **make a copy to share**. For a Harmony 900 or
+   1100 you can type the name and email you used with Logitech (optional) so it can look
+   for them everywhere; no other remote's configuration records them, so for those it
+   does not ask.
+
+If the remote does not answer, it says so after a few seconds. Some remotes only listen
+for a moment after they are plugged in: it then asks you to unplug the remote and plug it
+back in, and connects the moment it is back. Cancel stops the wait.
 
 Already have a backup? **Clean an existing backup…** makes the copy to share from it.
 
@@ -25,7 +31,8 @@ Your name, your Logitech account ID and email addresses. Your devices, activitie
 buttons stay - they are what makes a copy useful.
 
 - In the zip-based format of the Harmony 900, 1000 and 1100, it cleans the places the
-  owner is recorded, and any name, email, phone, address or account field.
+  owner is recorded, and any name, email, phone, address or account field. Only the 900's
+  and 1100's configurations have been found to record the owner.
 - In every format it then searches the whole file for what it found and for what you
   typed, as whole words and in the text encodings these files use.
 - Everything is replaced by a filler of exactly the same length, so nothing else in the
@@ -52,7 +59,8 @@ needs installing.
   yet, it offers to allow it, which asks for your password once.
 
 Every Harmony remote that connects over USB and that Concordance can read should work.
-It has been tested with a Harmony 900.
+It has been tested with a Harmony 900; Afterglow, which reads remotes the same way, has
+read many more.
 
 ## Command line
 

@@ -7,10 +7,14 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      concordance_ref:
+        description: "Branch of the Concordance fork to build libconcord from"
+        default: usbnet-link
 
 env:
   CONCORDANCE_REPO: https://github.com/harmonic-afterglow/concordance
-  CONCORDANCE_REF: usbnet-link
+  CONCORDANCE_REF: ${{ inputs.concordance_ref || 'usbnet-link' }}
 
 jobs:
   test:

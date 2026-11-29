@@ -25,6 +25,10 @@ from PyQt6.QtWidgets import (
 from . import __version__, access, clean, concord
 
 TITLE = "Afterglow Dump"
+NO_OWNER = (
+    "This remote's configuration does not record its owner's name or Logitech account, so "
+    "there was nothing personal of that kind to remove. The copy was still searched for "
+    "email addresses.")
 UNKNOWN_FORMAT = (
     "Afterglow Dump did not find your details where it knows to look, so it searched the "
     "whole file instead. It cannot promise it found every place they are kept - check "
@@ -94,6 +98,11 @@ class Window(QWidget):
         self.progress.setVisible(False)
         layout.addWidget(self.progress)
 
+        self.cancel = QPushButton("Cancel")
+        self.cancel.setVisible(False)
+        self.cancel.clicked.connect(self._cancel)
+        layout.addWidget(self.cancel)
+
         self.backup = QPushButton("Back up my remote…")
         self.backup.setDefault(True)
         self.backup.clicked.connect(self.do_backup)
@@ -114,6 +123,13 @@ class Window(QWidget):
         self.backup.setEnabled(not busy)
         self.share.setEnabled(not busy)
         self.progress.setVisible(busy)
+        self.cancel.setVisible(busy)
+        self.cancel.setEnabled(True)
+
+    def _cancel(self):
+        self.cancel.setEnabled(False)
+        self.status.setText("Cancelling…")
+        concord.cancel()
 
     # backing up -------------------------------------------------------------------------
     def do_backup(self):
@@ -132,7 +148,8 @@ class Window(QWidget):
         def work():
             try:
                 result = concord.dump(self._target,
-                                      lambda stage, *_: self.signals.status.emit(f"{stage}…"))
+                                      lambda stage, *_: self.signals.status.emit(f"{stage}…"),
+                                      self.signals.status.emit)
                 self.signals.finished.emit(result, None)
             except Exception as exc:                               # noqa: BLE001
                 self.signals.finished.emit(None, exc)
@@ -140,10 +157,19 @@ class Window(QWidget):
 
     def _backed_up(self, identity, error):
         self._busy(False)
+        if isinstance(error, concord.Cancelled):
+            self.status.setText("Cancelled. Nothing was saved.")
+            return
         if error:
             self.status.setText("The backup did not work.")
-            QMessageBox.critical(self, TITLE, f"{error}\n\nCheck the remote is plugged in "
-                                 "and its screen says it is connected, then try again.")
+            said = str(error)
+            # a remote with nothing to read, or a message that already says what to try,
+            # gets no "check it is plugged in"
+            if said not in (concord.DAMAGED, concord.UNREADABLE) \
+                    and concord.NOT_CONNECTED not in said:
+                said += ("\n\nCheck the remote is plugged in and its screen says it is "
+                         "connected, then try again.")
+            QMessageBox.critical(self, TITLE, said)
             return
         self.last_dump = self._target
         self.status.setText(f"Saved a backup of your {identity['model']} "
@@ -163,9 +189,13 @@ class Window(QWidget):
             if not name:
                 return
             source = Path(name)
-        extra = ExtraDialog(self)
-        if not extra.exec():
-            return
+        # Only a 900's or 1100's configuration records its owner: nobody else is asked.
+        extra_values: tuple[str, ...] = ()
+        if clean.records_owner(source):
+            extra = ExtraDialog(self)
+            if not extra.exec():
+                return
+            extra_values = extra.values()
         target, _ = QFileDialog.getSaveFileName(
             self, "Save the copy to share",
             str(source.parent / f"{source.stem}-shareable.ezhex"),
@@ -173,13 +203,16 @@ class Window(QWidget):
         if not target:
             return
         try:
-            result = clean.make_shareable(source, target, extra.values())
+            result = clean.make_shareable(source, target, extra_values)
         except (clean.NotShareable, ValueError, OSError) as exc:
             QMessageBox.critical(self, TITLE, str(exc))
             return
         self.status.setText(f"Saved {Path(target).name}.")
         removed = "\n".join(f"- {line}" for line in result.lines()) or "- Nothing was found"
-        if result.known_format:
+        if not result.records_owner:
+            found = (f"Removed from the copy:\n\n{removed}\n\n" if result.lines() else "")
+            QMessageBox.information(self, TITLE, f"{found}{NO_OWNER}\n\nIt is safe to share.")
+        elif result.known_format:
             QMessageBox.information(self, TITLE, f"Removed from the copy:\n\n{removed}"
                                     "\n\nIt is safe to share.")
         else:
