@@ -82,6 +82,11 @@ def wanted(entry) -> bool:
     if any(f"{module}." in name or f"{module}5" in name or f"Qt6{module[2:]}" in name
            or f"Qt5{module[2:]}" in name for module in UNUSED):
         return False
+    # macOS: the link PyInstaller puts beside the app's code for each Qt framework, by
+    # its bare name. Left behind when its framework is, it points at nothing, and
+    # `codesign --verify --strict` refuses the app.
+    if base in UNUSED:
+        return False
     return not any(part in name for part in ("/translations/", "/qml/", "/tls/",
                                              "/imageformats/libqsvg", "/imageformats/libqpdf",
                                              "/iconengines/", "/sqldrivers/",
