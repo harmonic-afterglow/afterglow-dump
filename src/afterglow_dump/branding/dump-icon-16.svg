@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"
+     role="img" aria-label="Afterglow Dump">
+  <title>Afterglow Dump</title>
+  <!-- 16px. Every stroke one pixel wide, on pixel centres: at 1.5px or 2px the bow, the
+       rays and the leaves run together into a cross. The bow keeps its two lobes, and
+       the stem still comes down into the two leaves. Half a pixel left of centre, so
+       the stem is one sharp column. -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1">
+    <path d="M 7.5,0.5 V 2.5" stroke="#1D9CE0"/>
+    <path d="M 2.5,2.5 L 4,4" stroke="#1BB1C9"/>
+    <path d="M 12.5,2.5 L 11,4" stroke="#1C7EEC"/>
+    <path d="M 0.5,7.5 H 2.5" stroke="#1BB1C9"/>
+    <path d="M 12.5,7.5 H 14.5" stroke="#1B6AF2"/>
+    <path d="M 7.5,14.5 L 4.5,12.5" stroke="#1D9CE0"/>
+    <path d="M 7.5,14.5 L 10.5,12.5" stroke="#1B6AF2"/>
+    <path d="M 7.5,14.5 V 10 C 7.5,9.3 5,9.5 5,7.5 C 5,6 6.8,5.8 7.5,7.2
+             C 8,5.5 10.4,5 10.5,6.7 C 10.6,8.2 9,8.6 7.5,8.3"
+          stroke="#1A82E8"/>
+  </g>
+</svg>

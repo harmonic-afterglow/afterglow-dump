@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# Make the icon files from the drawing, src/afterglow_dump/branding/dump-icon.svg:
+# Make the icon files from the drawings in src/afterglow_dump/branding:
 #
 #   dump-icon.png   256 px, the window icon and the AppImage's .DirIcon
-#   dump-icon.ico   16 to 256 px, the Windows executable's icon
-#   dump-icon.icns  16 to 1024 px, the macOS app's icon
+#   dump-icon.ico   16 to 256 px, the Windows executable's icon and the window icon
+#   dump-icon.icns  32 to 1024 px, the macOS app's icon (Pillow writes no 16 px one;
+#                   macOS draws 16 from the 32 px drawing)
 #
-# Each size is drawn from the SVG, not scaled down from a big one. Run it after changing
-# the drawing and commit what it writes. Needs rsvg-convert and Pillow.
+# 16, 24 and 32 px come from their own drawings (dump-icon-16/24/32.svg), simplified
+# and set on the pixel grid; the large one, dump-icon.svg, does every other size. Each
+# size is drawn from its SVG, not scaled down from a bigger one. Run it after changing
+# a drawing and commit what it writes. Needs rsvg-convert and Pillow.
 set -euo pipefail
 
 BRANDING="$(cd "$(dirname "$0")/../src/afterglow_dump/branding" && pwd)"
@@ -14,7 +17,9 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
 for size in 16 24 32 48 64 128 256 512 1024; do
-  rsvg-convert -w "$size" -h "$size" "$BRANDING/dump-icon.svg" -o "$WORK/$size.png"
+  drawing="$BRANDING/dump-icon-$size.svg"
+  [ -f "$drawing" ] || drawing="$BRANDING/dump-icon.svg"
+  rsvg-convert -w "$size" -h "$size" "$drawing" -o "$WORK/$size.png"
 done
 
 cp "$WORK/256.png" "$BRANDING/dump-icon.png"

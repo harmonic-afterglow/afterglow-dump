@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"
+     role="img" aria-label="Afterglow Dump">
+  <title>Afterglow Dump</title>
+  <!-- 24px. As the 32px drawing, smaller: each lobe of the bow keeps a hole of about
+       two pixels, as small as it can be and still read as a loop. -->
+  <g fill="none" stroke-linecap="round" stroke-width="2">
+    <path d="M 12,3 V 5" stroke="#1D9CE0"/>
+    <path d="M 4.5,4.5 L 6.5,6.5" stroke="#1BB1C9"/>
+    <path d="M 19.5,4.5 L 17.5,6.5" stroke="#1C7EEC"/>
+    <path d="M 2,11 H 5" stroke="#1BB1C9"/>
+    <path d="M 19,11 H 22" stroke="#1B6AF2"/>
+    <path d="M 12,21 L 8.5,18.5" stroke="#1D9CE0"/>
+    <path d="M 12,21 L 15.5,18.5" stroke="#1B6AF2"/>
+    <path d="M 12,21 V 14.5 C 12,13 8.2,13.3 8.2,10.6 C 8.2,8.8 10.9,8.5 12,10.6 C 12.6,8.3 15.7,7.3 16.3,9.4 C 16.8,11.3 14,12 12,11.3"
+          stroke="#1A82E8" stroke-linejoin="round"/>
+  </g>
+</svg>
