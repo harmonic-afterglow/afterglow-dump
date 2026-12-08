@@ -5,8 +5,8 @@ import datetime
 import threading
 from pathlib import Path
 
-from PyQt6.QtCore import QObject, pyqtSignal
-from PyQt6.QtGui import QIcon
+from PyQt6.QtCore import QObject, Qt, pyqtSignal
+from PyQt6.QtGui import QGuiApplication, QIcon, QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
     QDialog,
@@ -220,11 +220,30 @@ class Window(QWidget):
                                 + UNKNOWN_FORMAT)
 
 
+def window_icon() -> QIcon:
+    """The window icon, from the 256 px drawing.
+
+    On X11 it is scaled to 16 to 128 px: X11 drops a window icon bigger than one request,
+    which 256 x 256 alone is, and the window then has none at all. Elsewhere it stays the
+    one 256 px image: on Wayland (KDE Plasma, Qt 6.11) the title bar shows any of them
+    with coloured fringes at its edges, smaller ones more.
+    """
+    path = str(Path(__file__).parent / "branding" / "dump-icon.png")
+    if QGuiApplication.platformName() != "xcb":
+        return QIcon(path)
+    drawing = QPixmap(path)
+    icon = QIcon()
+    for size in (16, 24, 32, 48, 64, 128):
+        icon.addPixmap(drawing.scaled(size, size, Qt.AspectRatioMode.KeepAspectRatio,
+                                      Qt.TransformationMode.SmoothTransformation))
+    return icon
+
+
 def main():
     app = QApplication([])
     app.setApplicationName(TITLE)
     app.setDesktopFileName("afterglow-dump")
-    app.setWindowIcon(QIcon(str(Path(__file__).parent / "branding" / "dump-icon.png")))
+    app.setWindowIcon(window_icon())
     window = Window()
     window.show()
     return app.exec()
