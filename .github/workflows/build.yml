@@ -1,7 +1,8 @@
 # Builds the program with libconcord from Afterglow's fork, for the platforms Afterglow's
-# own bundle.yml builds: a Linux AppImage for x86_64 and aarch64, Windows x86_64, and
-# macOS for Apple Silicon and Intel. A tag (v*) also publishes a release; anything else
-# just keeps the files as artifacts.
+# own bundle.yml builds: a Linux AppImage for x86_64 and aarch64, Windows x86_64 and,
+# on Qt 5, Windows 7 (32-bit), and macOS for Apple Silicon, Intel and, on Qt 5, Intel
+# Macs back to 10.13. A tag (v*) also publishes a release; anything else just keeps the
+# files as artifacts.
 name: Build
 
 on:
@@ -108,14 +109,16 @@ jobs:
           $mingw = (Get-Content "$env:RUNNER_TEMP/mingw_bin.txt").Trim()
           $env:PATH = "$bin;$mingw;$env:PATH"
           $env:AFTERGLOW_DUMP_LIBCONCORD = Join-Path $bin "libconcord-6.dll"
-          pip install . pyinstaller
+          pip install ".[gui]" pyinstaller
           pyinstaller --noconfirm packaging/afterglow-dump.spec 2>&1 | Tee-Object -Variable log
           if ($log | Select-String "Library not found: could not resolve") {
             throw "PyInstaller could not resolve a dependency of libconcord"
           }
-          $p = Start-Process -FilePath .\dist\afterglow-dump.exe -ArgumentList "--self-check" `
-                             -NoNewWindow -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "self-check failed" }
+          foreach ($check in "--self-check", "--driver-check") {
+            $p = Start-Process -FilePath .\dist\afterglow-dump.exe -ArgumentList $check `
+                               -NoNewWindow -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "$check failed with $($p.ExitCode)" }
+          }
           Move-Item dist\afterglow-dump.exe dist\afterglow-dump-windows-x86_64.exe
       - uses: actions/upload-artifact@v7
         with:
@@ -123,11 +126,135 @@ jobs:
           path: dist/afterglow-dump-windows-x86_64.exe
           if-no-files-found: error
 
+  # ## Windows 7 and 32-bit Windows (legacy), as Afterglow's bundle builds it
+  #
+  # One 32-bit executable, which runs on 32- and 64-bit Windows 7 SP1 and everything
+  # after. Qt 5.15.2 is the last Qt with Windows wheels and Windows 7 support; Python is
+  # the unofficial Windows 7 build (adang1345/PythonVista), since python.org's 3.9+ will
+  # not start there. Optional: it does not hold a release back.
+  #
+  # libconcord cannot come from MSYS2 here - it dropped Windows 7 and 32-bit - so it is
+  # cross-compiled on Linux, every dependency linked in statically for Windows 7. So is
+  # afterglow-winusb.exe, which turns direct access on there.
+  windows-legacy-libconcord:
+    needs: test
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    continue-on-error: true
+    outputs:
+      commit: ${{ steps.build.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Cross-compile libconcord for 32-bit Windows 7
+        id: build
+        shell: bash
+        run: |
+          packaging/windows/build-libconcord-legacy.sh i686 /tmp/libconcord-out
+          echo "commit=$(cat /tmp/libconcord-out/libconcord-commit)" >> "$GITHUB_OUTPUT"
+      - name: Check it loads on Windows 7
+        shell: bash
+        run: |
+          apt-get install -y -qq --no-install-recommends python3 > /dev/null
+          python3 packaging/windows/win7check.py /tmp/libconcord-out/libconcord-6.dll \
+            /tmp/libconcord-out/afterglow-winusb-x86.exe \
+            /tmp/libconcord-out/afterglow-winusb-x64.exe
+      - uses: actions/upload-artifact@v7
+        with:
+          name: libconcord-windows-x86-legacy
+          path: |
+            /tmp/libconcord-out/libconcord-6.dll
+            /tmp/libconcord-out/afterglow-winusb-*.exe
+          if-no-files-found: error
+
+  windows-legacy:
+    needs: windows-legacy-libconcord
+    # The cross-build is allowed to fail (continue-on-error), which leaves its result
+    # "success"; its output is what says whether there is a libconcord to bundle.
+    if: needs.windows-legacy-libconcord.outputs.commit != ''
+    runs-on: windows-latest
+    continue-on-error: true
+    env:
+      PYTHON_WIN7: "3.13.16"
+      PYTHON_WIN7_SHA256: 404dcf648b9ce9faaf75a28a6d26aceae61f4c9b58d55281677929bafe2269cf
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: libconcord-windows-x86-legacy
+          path: libconcord
+      - name: Install the Windows 7 Python
+        shell: pwsh
+        run: |
+          # The NuGet package is a plain zip of a complete interpreter, so there is no
+          # installer to run. Pinned by checksum: it comes from one person's releases.
+          $v = $env:PYTHON_WIN7
+          $url = "https://github.com/adang1345/PythonVista/releases/download/v$v/pythonx86.$v.nupkg"
+          Invoke-WebRequest $url -OutFile python.zip
+          $sum = (Get-FileHash python.zip -Algorithm SHA256).Hash.ToLower()
+          if ($sum -ne $env:PYTHON_WIN7_SHA256) { throw "python package checksum $sum" }
+          Expand-Archive python.zip -DestinationPath python-win7
+          $py = Resolve-Path python-win7/tools/python.exe
+          & $py -c "import platform, struct; print(platform.python_version(), struct.calcsize('P') * 8, 'bit')"
+          & $py -m ensurepip --upgrade
+          "PYTHON_WIN7_EXE=$py" >> $env:GITHUB_ENV
+      - name: Install Python dependencies
+        shell: pwsh
+        run: |
+          & $env:PYTHON_WIN7_EXE -m pip install --upgrade pip
+          # PyQt5 resolves PyQt5-Qt5 5.15.2 here, the last Qt 5 with Windows wheels.
+          & $env:PYTHON_WIN7_EXE -m pip install ".[gui-legacy]" pyinstaller
+          & $env:PYTHON_WIN7_EXE -m pip list
+      - name: Build
+        shell: pwsh
+        run: |
+          # The Universal CRT, carried app-locally for Windows 7 machines without
+          # KB2999226. The Windows SDK on the runner has the redistributable.
+          $redist = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\Redist" -Directory |
+            Where-Object { Test-Path "$($_.FullName)\ucrt\DLLs\x86\ucrtbase.dll" } |
+            Sort-Object Name | Select-Object -Last 1
+          if (-not $redist) { throw "no Universal CRT redistributable on this runner" }
+          $env:AFTERGLOW_DUMP_UCRT = "$($redist.FullName)\ucrt\DLLs\x86"
+          $env:AFTERGLOW_DUMP_LIBCONCORD = Resolve-Path libconcord/libconcord-6.dll
+          # The Windows 7 direct-access installer, 32- and 64-bit.
+          $env:AFTERGLOW_DUMP_HELPERS = Resolve-Path libconcord
+          $env:AFTERGLOW_DUMP_BINARIES_LIST = "$env:RUNNER_TEMP\binaries.txt"
+          & $env:PYTHON_WIN7_EXE -m PyInstaller --noconfirm packaging/afterglow-dump.spec
+      - name: Check nothing in it is newer than Windows 7
+        shell: pwsh
+        run: |
+          # Every DLL and extension module PyInstaller packed, and the launcher it wrapped
+          # them in - a one-file executable cannot be opened up afterwards.
+          $boot = & $env:PYTHON_WIN7_EXE -c "import os, PyInstaller; print(os.path.join(os.path.dirname(PyInstaller.__file__), 'bootloader', 'Windows-32bit-intel', 'runw.exe'))"
+          Add-Content "$env:RUNNER_TEMP\binaries.txt" $boot
+          & $env:PYTHON_WIN7_EXE packaging/windows/win7check.py "@$env:RUNNER_TEMP\binaries.txt"
+          if ($LASTEXITCODE -ne 0) { throw "the bundle would not start on Windows 7" }
+      - name: Check the bundle carries what it needs
+        shell: pwsh
+        run: |
+          # A GUI-subsystem executable sets no $LASTEXITCODE; Start-Process -PassThru does.
+          function Invoke-Check($check) {
+            $p = Start-Process -FilePath .\dist\afterglow-dump.exe -ArgumentList $check `
+                               -NoNewWindow -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "$check failed with $($p.ExitCode)" }
+          }
+          Invoke-Check "--self-check"
+          # Direct access finds Windows' generic WinUSB entry. The runner is Windows
+          # Server 2025, Windows 11 underneath: the 32-bit lookup is what this checks.
+          Invoke-Check "--driver-check"
+          Move-Item dist\afterglow-dump.exe dist\afterglow-dump-windows7-x86.exe
+      - uses: actions/upload-artifact@v7
+        with:
+          name: afterglow-dump-windows7-x86
+          path: dist/afterglow-dump-windows7-x86.exe
+          if-no-files-found: error
+
   # As Afterglow's bundle: libconcord and its libraries built here for the oldest macOS
   # the app claims (packaging/macos/build-libconcord.sh), python.org's Python (built for
   # older systems than the runner's), Qt 6.7, the last for macOS 11, and every binary in
   # the app checked against that by packaging/macos/minos.py. Homebrew's libraries are
-  # built for the macOS they were poured on, which is why they are not used.
+  # built for the macOS they were poured on, which is why they are not used. The legacy
+  # Intel build is Qt 5.15 for macOS 10.13 High Sierra, the oldest that Qt, Python and
+  # Xcode can still all target.
   macos:
     needs: test
     strategy:
@@ -136,12 +263,23 @@ jobs:
         include:
           - runner: macos-15
             arch: arm64
+            name: arm64
             target: "11.0"
+            install: '".[gui]" PyQt6==6.7.1'
             required: true
           # Intel Macs, best effort: GitHub and Homebrew are dropping them.
           - runner: macos-15-intel
             arch: x86_64
+            name: x86_64
             target: "11.0"
+            install: '".[gui]" PyQt6==6.7.1'
+            required: false
+          - runner: macos-15-intel
+            arch: x86_64
+            name: x86_64-legacy
+            target: "10.13"
+            # 5.15.11's Intel wheel is built for 11; 5.15.10's for 10.13.
+            install: '".[gui-legacy]" PyQt5==5.15.10'
             required: false
     runs-on: ${{ matrix.runner }}
     continue-on-error: ${{ !matrix.required }}
@@ -174,7 +312,7 @@ jobs:
           set -euxo pipefail
           export AFTERGLOW_DUMP_VERSION="$(python -c 'import sys; sys.path.insert(0, "src"); import afterglow_dump; print(afterglow_dump.__version__)')"
           python -m pip install --upgrade pip
-          pip install . "PyQt6==6.7.1" pyinstaller
+          pip install ${{ matrix.install }} pyinstaller
           pyinstaller --noconfirm packaging/afterglow-dump.spec
       - name: Check every binary in it runs on macOS ${{ matrix.target }}
         run: |
@@ -198,17 +336,17 @@ jobs:
           codesign --verify --deep --strict "$app"
           # A zip, not a disk image: the app is run once, from wherever it was unpacked.
           # ditto keeps the signature and the bundle's links intact.
-          ditto -c -k --keepParent "$app" dist/afterglow-dump-macos-${{ matrix.arch }}.zip
+          ditto -c -k --keepParent "$app" dist/afterglow-dump-macos-${{ matrix.name }}.zip
       - uses: actions/upload-artifact@v7
         with:
-          name: afterglow-dump-macos-${{ matrix.arch }}
-          path: dist/afterglow-dump-macos-${{ matrix.arch }}.zip
+          name: afterglow-dump-macos-${{ matrix.name }}
+          path: dist/afterglow-dump-macos-${{ matrix.name }}.zip
           if-no-files-found: error
 
   release:
-    needs: [linux, windows, macos]
-    # An optional build (Linux aarch64, Intel macOS) that failed must not hold the release
-    # back; the required files are checked for below.
+    needs: [linux, windows, windows-legacy-libconcord, windows-legacy, macos]
+    # An optional build (Linux aarch64, Windows 7, Intel macOS) that failed must not hold
+    # the release back; the required files are checked for below.
     if: >-
       always() && startsWith(github.ref, 'refs/tags/')
       && needs.linux.result == 'success' && needs.windows.result == 'success'

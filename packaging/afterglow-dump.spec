@@ -1,5 +1,6 @@
 # PyInstaller spec: one folder on Linux (packaging/linux/build-appimage.sh makes it an
 # AppImage), one file on Windows, an .app on macOS - as Afterglow's packaging/afterglow.spec.
+# On PyQt6, or PyQt5 for the legacy builds (Windows 7, macOS 10.13).
 # AFTERGLOW_DUMP_LIBCONCORD names the libconcord to carry (built from Afterglow's fork).
 # AFTERGLOW_DUMP_EXTRA names more libraries, separated by the path separator, that
 # PyInstaller leaves out as "the system's" when not every system has them: on Linux,
@@ -21,6 +22,33 @@ for extra in filter(None, os.environ.get("AFTERGLOW_DUMP_EXTRA", "").split(os.pa
         raise SystemExit(f"AFTERGLOW_DUMP_EXTRA names no file: {extra}")
     binaries.append((extra, "."))
 
+# The Universal C runtime, for Windows 7, as in Afterglow's spec: Python 3.5+ needs it,
+# and Windows 7 has it only after update KB2999226. The legacy Windows build points
+# AFTERGLOW_DUMP_UCRT at the redistributable DLLs in the Windows SDK; Windows 10 and
+# later use their own copy regardless.
+ucrt = os.environ.get("AFTERGLOW_DUMP_UCRT")
+if ucrt:
+    found = sorted(Path(ucrt).glob("*.dll"))
+    if not any(dll.name.lower() == "ucrtbase.dll" for dll in found):
+        raise SystemExit(f"AFTERGLOW_DUMP_UCRT holds no ucrtbase.dll: {ucrt}")
+    binaries += [(str(dll), ".") for dll in found]
+
+# The Windows 7 direct-access installer, in both architectures (Afterglow's
+# packaging/windows/afterglow-winusb.c; see windows_driver.py). The legacy Windows build
+# sets AFTERGLOW_DUMP_HELPERS to the folder the cross-build left them in.
+helpers = os.environ.get("AFTERGLOW_DUMP_HELPERS")
+if helpers:
+    found = sorted(Path(helpers).glob("afterglow-winusb-*.exe"))
+    if len(found) != 2:
+        raise SystemExit(f"AFTERGLOW_DUMP_HELPERS should hold both helpers: {found}")
+    binaries += [(str(helper), ".") for helper in found]
+
+# The Qt binding the window will run on (see afterglow_dump.qt): PyQt6, or PyQt5 for the
+# legacy builds. Only that one is bundled, should the other be installed too.
+sys.path.insert(0, str(ROOT / "src"))
+from afterglow_dump.qt import API  # noqa: E402
+OTHER = "PyQt5" if API == "PyQt6" else "PyQt6"
+
 # One window of Qt Widgets: none of Qt's network, QML, PDF or SVG parts, nor its
 # translations, nor the GTK theme plugin (it drags in the whole of GTK). What stays: the
 # Wayland and X11 platforms and the desktop portal (native
@@ -30,9 +58,10 @@ UNUSED = ("QtNetwork", "QtQml", "QtQuick", "QtPdf", "QtSvg", "QtOpenGL", "QtMult
 BRANDING = ROOT / "src" / "afterglow_dump" / "branding"
 analysis = Analysis([str(ROOT / "packaging" / "main.py")], pathex=[str(ROOT / "src")],
                     binaries=binaries,
-                    datas=[(str(BRANDING / "dump-icon.png"), "afterglow_dump/branding")],
-                    excludes=["unittest", "pydoc", "test", "tkinter",
-                              *(f"PyQt6.{module}" for module in UNUSED)])
+                    datas=[(str(BRANDING / name), "afterglow_dump/branding")
+                           for name in ("dump-icon.png", "dump-icon.ico")],
+                    excludes=["unittest", "pydoc", "test", "tkinter", OTHER,
+                              *(f"{API}.{module}" for module in UNUSED)])
 
 
 # What the GTK theme plugin brings with it from the build machine: GTK, its drawing and
@@ -51,7 +80,7 @@ def wanted(entry) -> bool:
     if "/" not in name and base.startswith(GTK_STACK) and not base.endswith(".so.73"):
         return False
     if any(f"{module}." in name or f"{module}5" in name or f"Qt6{module[2:]}" in name
-           for module in UNUSED):
+           or f"Qt5{module[2:]}" in name for module in UNUSED):
         return False
     return not any(part in name for part in ("/translations/", "/qml/", "/tls/",
                                              "/imageformats/libqsvg", "/imageformats/libqpdf",
@@ -61,6 +90,13 @@ def wanted(entry) -> bool:
 
 analysis.binaries = [entry for entry in analysis.binaries if wanted(entry)]
 analysis.datas = [entry for entry in analysis.datas if wanted(entry)]
+
+# Every native file going into the bundle, one source path per line, for the Windows 7
+# check (packaging/windows/win7check.py): a one-file executable cannot be read afterwards.
+if os.environ.get("AFTERGLOW_DUMP_BINARIES_LIST"):
+    Path(os.environ["AFTERGLOW_DUMP_BINARIES_LIST"]).write_text(
+        "".join(f"{entry[1]}\n" for entry in analysis.binaries))
+
 pyz = PYZ(analysis.pure)
 
 if sys.platform.startswith("linux"):
