@@ -1,9 +1,13 @@
 """Switch the Harmony 900/1000/1100 to Windows' own WinUSB driver, and back.
 
-Selects the "WinUsb Device" model from Windows' winusb.inf, as Device Manager's "Let me
-pick from a list" does - no driver package or certificate of ours. Windows treats each
-USB port as a new device, so a remote on a new port may need switching again. Needs an
-administrator: Afterglow restarts itself elevated with `--usb-driver install|restore`.
+Afterglow's windows_driver.py, for Afterglow Dump. On Windows 8 and later, selects the
+generic WinUSB entry from Windows' winusb.inf, as Device Manager's "Let me pick from a
+list" does - no driver package or certificate of ours. Windows 7 has no generic entry, so
+there it writes a small INF of Afterglow's pointing the remote at the same WinUSB driver,
+and `afterglow-winusb.exe` installs it (see packaging/windows/afterglow-winusb.c); the
+INF is unsigned, so Windows asks once. Windows treats each USB port as a new device, so a
+remote on a new port may need switching again. Needs an administrator: the program
+restarts itself elevated with `--usb-driver install|restore`.
 """
 from __future__ import annotations
 
@@ -19,15 +23,158 @@ INSTALL, RESTORE = "install", "restore"
 CANCELLED = "cancelled"
 
 _USB_DEVICE_CLASS = "{88BAE032-5A81-49F0-BC3D-A4FF138216D6}"
-_WINUSB_MODEL = "WinUsb Device"
+GENERIC_WINUSB_ID = "USB\\MS_COMP_WINUSB"
 
 
 def applicable() -> bool:
-    """Windows 8 and later: winusb.inf has its generic "WinUsb Device" model from 8 on.
-    On Windows 7 the remote stays on Logitech's driver, which libconcord falls back to
-    (Afterglow switches it there with an INF of its own, which this program does not
-    carry)."""
-    return sys.platform == "win32" and sys.getwindowsversion()[:2] >= (6, 2)
+    # Windows 7 and later. Vista has no build to run in.
+    if sys.platform != "win32":
+        return False
+    return tuple(sys.getwindowsversion()[:2]) >= (6, 1)
+
+
+def needs_own_inf() -> bool:
+    """Windows 7: no generic WinUSB entry in winusb.inf, so an INF of our own is needed."""
+    return applicable() and tuple(sys.getwindowsversion()[:2]) < (6, 2)
+
+
+# --- Windows 7: Afterglow's own INF, the same as Afterglow writes ---------------------
+
+# The helper deletes only INF files carrying this line, so it must match the one in
+# packaging/windows/afterglow-winusb.c exactly.
+OWN_INF_MARKER = "; Afterglow WinUSB driver for Logitech Harmony remotes"
+# Lets libusb and other WinUSB clients find the remote by interface as well as by device.
+_INTERFACE_GUID = "{52BB9CEE-5061-4595-A3AF-DE6448C3046D}"
+
+
+def own_inf_text() -> str:
+    """An INF that binds the remotes to Windows' WinUSB driver, for Windows 7.
+
+    Nothing of ours is installed but this text: the service, `winusb.sys`, comes from
+    Windows (`Include`/`Needs` reach into its winusb.inf), and so does the framework
+    (KMDF 1.9 is part of Windows 7). `ClassInstall32` creates the "USB devices" class,
+    which Windows 8 introduced and Windows 7 does not have.
+    """
+    models = "\n".join(f"%Remote% = Remote_Install, USB\\{ident}" for ident in REMOTE_IDS)
+    return f"""{OWN_INF_MARKER}
+; Points the Harmony 900, 1000 and 1100 at Windows' own WinUSB driver. Written by
+; Afterglow for Windows 7, which has no generic WinUSB entry to select.
+
+[Version]
+Signature = "$Windows NT$"
+Class = USBDevice
+ClassGuid = {_USB_DEVICE_CLASS}
+Provider = %Provider%
+DriverVer = 10/15/2026,1.0.0.0
+
+[ClassInstall32]
+AddReg = ClassInstall_AddReg
+
+[ClassInstall_AddReg]
+HKR,,,,%ClassName%
+HKR,,NoInstallClass,,1
+HKR,,IconPath,0x10000,"%%SystemRoot%%\\System32\\setupapi.dll,-20"
+HKR,,LowerLogoVersion,,5.2
+
+[Manufacturer]
+%Provider% = Harmony, NTx86, NTamd64
+
+[Harmony.NTx86]
+{models}
+
+[Harmony.NTamd64]
+{models}
+
+[Remote_Install]
+Include = winusb.inf
+Needs = WINUSB.NT
+
+[Remote_Install.Services]
+Include = winusb.inf
+AddService = WinUSB, 0x00000002, WinUSB_ServiceInstall
+
+[WinUSB_ServiceInstall]
+DisplayName = %WinUsbService%
+ServiceType = 1
+StartType = 3
+ErrorControl = 1
+ServiceBinary = %12%\\WinUSB.sys
+
+[Remote_Install.Wdf]
+KmdfService = WINUSB, WinUSB_Install
+
+[WinUSB_Install]
+KmdfLibraryVersion = 1.9
+
+[Remote_Install.HW]
+AddReg = Remote_AddReg
+
+[Remote_AddReg]
+HKR,,DeviceInterfaceGUIDs,0x10000,"{_INTERFACE_GUID}"
+
+[Strings]
+Provider = "Afterglow"
+Remote = "Logitech Harmony remote (direct access)"
+ClassName = "Universal Serial Bus devices"
+WinUsbService = "WinUSB"
+"""
+
+
+def _system_is_64bit() -> bool:
+    # A 32-bit process on 64-bit Windows sees x86 in PROCESSOR_ARCHITECTURE; the real
+    # one is in PROCESSOR_ARCHITEW6432.
+    machine = (os.environ.get("PROCESSOR_ARCHITEW6432")
+               or os.environ.get("PROCESSOR_ARCHITECTURE", ""))
+    return machine.upper() in ("AMD64", "ARM64", "IA64")
+
+
+def helper_path() -> str | None:
+    """The `afterglow-winusb` build matching the system, or None when it is missing."""
+    name = f"afterglow-winusb-{'x64' if _system_is_64bit() else 'x86'}.exe"
+    places = [getattr(sys, "_MEIPASS", ""), os.path.dirname(sys.executable)]
+    for place in places:
+        candidate = os.path.join(place, name) if place else ""
+        if candidate and os.path.isfile(candidate):
+            return candidate
+    return None
+
+
+def _run_helper(*arguments: str) -> str:
+    import subprocess
+    helper = helper_path()
+    if helper is None:
+        raise DriverError("This copy of Afterglow Dump has no Windows 7 driver installer "
+                          "in it; the Windows 7 download has.")
+    done = subprocess.run([helper, *arguments], check=False, capture_output=True, text=True,
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    said = (done.stdout or done.stderr).strip()
+    if done.returncode == 2:
+        raise DriverError("Windows was told not to install the driver. To turn direct "
+                          "access on, choose \"Install this driver software anyway\" "
+                          "when Windows asks.")
+    if done.returncode:
+        raise DriverError(said or f"the driver installer stopped with {done.returncode}")
+    return said
+
+
+def _switch_with_own_inf(action: str) -> bool:
+    """Windows 7. True if something was changed."""
+    found = remotes()
+    if action == INSTALL:
+        if not any(remote["service"].upper() != WINUSB for remote in found):
+            return False
+        folder = tempfile.mkdtemp(prefix="afterglow-winusb-")
+        inf = os.path.join(folder, "afterglow-harmony.inf")
+        with open(inf, "w", encoding="ascii", newline="\r\n") as stream:
+            stream.write(own_inf_text())
+        for ident in REMOTE_IDS:
+            _run_helper("install", inf, f"USB\\{ident}")
+        return True
+    if not any(remote["service"].upper() == WINUSB for remote in found):
+        return False
+    for ident in REMOTE_IDS:
+        _run_helper("remove", f"USB\\{ident}")
+    return True
 
 
 # --- SetupAPI ---------------------------------------------------------------------------
@@ -37,15 +184,22 @@ def _api():
     import ctypes
     from ctypes import wintypes
 
+    # setupapi.h packs its structures to 1 byte on 32-bit Windows and 8 on 64-bit. With
+    # natural alignment SP_DRVINFO_DATA_V2_W comes out 4 bytes too long on 32-bit, its
+    # `cbSize` is refused, and no driver is ever listed.
+    pack = 1 if ctypes.sizeof(ctypes.c_void_p) == 4 else 8
+
     class GUID(ctypes.Structure):
         _fields_ = [("Data1", wintypes.DWORD), ("Data2", wintypes.WORD),
                     ("Data3", wintypes.WORD), ("Data4", ctypes.c_ubyte * 8)]
 
-    class DEVINFO(ctypes.Structure):                       # SP_DEVINFO_DATA
+    class DEVINFO(ctypes.Structure):
+        _pack_ = pack                       # SP_DEVINFO_DATA
         _fields_ = [("cbSize", wintypes.DWORD), ("ClassGuid", GUID),
                     ("DevInst", wintypes.DWORD), ("Reserved", ctypes.c_size_t)]
 
-    class INSTALL_PARAMS(ctypes.Structure):                # SP_DEVINSTALL_PARAMS_W
+    class INSTALL_PARAMS(ctypes.Structure):
+        _pack_ = pack                # SP_DEVINSTALL_PARAMS_W
         _fields_ = [("cbSize", wintypes.DWORD), ("Flags", wintypes.DWORD),
                     ("FlagsEx", wintypes.DWORD), ("hwndParent", wintypes.HWND),
                     ("InstallMsgHandler", ctypes.c_void_p),
@@ -53,11 +207,21 @@ def _api():
                     ("FileQueue", ctypes.c_void_p), ("ClassInstallReserved", ctypes.c_size_t),
                     ("Reserved", wintypes.DWORD), ("DriverPath", wintypes.WCHAR * 260)]
 
-    class DRVINFO(ctypes.Structure):                       # SP_DRVINFO_DATA_V2_W
+    class DRVINFO(ctypes.Structure):
+        _pack_ = pack                       # SP_DRVINFO_DATA_V2_W
         _fields_ = [("cbSize", wintypes.DWORD), ("DriverType", wintypes.DWORD),
                     ("Reserved", ctypes.c_size_t), ("Description", wintypes.WCHAR * 256),
                     ("MfgName", wintypes.WCHAR * 256), ("ProviderName", wintypes.WCHAR * 256),
                     ("DriverDate", wintypes.FILETIME), ("DriverVersion", ctypes.c_ulonglong)]
+
+    class DRVDETAIL(ctypes.Structure):                     # SP_DRVINFO_DETAIL_DATA_W
+        _pack_ = pack
+        _fields_ = [("cbSize", wintypes.DWORD), ("InfDate", wintypes.FILETIME),
+                    ("CompatIDsOffset", wintypes.DWORD), ("CompatIDsLength", wintypes.DWORD),
+                    ("Reserved", ctypes.c_size_t), ("SectionName", wintypes.WCHAR * 256),
+                    ("InfFileName", wintypes.WCHAR * 260),
+                    ("DrvDescription", wintypes.WCHAR * 256),
+                    ("HardwareID", wintypes.WCHAR * 1)]
 
     setupapi = ctypes.WinDLL("setupapi", use_last_error=True)
     newdev = ctypes.WinDLL("newdev", use_last_error=True)
@@ -68,6 +232,10 @@ def _api():
         (setupapi.SetupDiGetClassDevsW, HDEVINFO,
          [ctypes.c_void_p, wintypes.LPCWSTR, wintypes.HWND, wintypes.DWORD]),
         (setupapi.SetupDiDestroyDeviceInfoList, wintypes.BOOL, [HDEVINFO]),
+        (setupapi.SetupDiCreateDeviceInfoList, HDEVINFO, [P(GUID), wintypes.HWND]),
+        (setupapi.SetupDiGetDriverInfoDetailW, wintypes.BOOL,
+         [HDEVINFO, P(DEVINFO), P(DRVINFO), ctypes.c_void_p, wintypes.DWORD,
+          P(wintypes.DWORD)]),
         (setupapi.SetupDiEnumDeviceInfo, wintypes.BOOL,
          [HDEVINFO, wintypes.DWORD, P(DEVINFO)]),
         (setupapi.SetupDiGetDeviceInstanceIdW, wintypes.BOOL,
@@ -105,8 +273,8 @@ def _api():
         pass
     api = Api()
     api.ctypes, api.wintypes = ctypes, wintypes
-    api.GUID, api.DEVINFO, api.INSTALL_PARAMS, api.DRVINFO = (
-        GUID, DEVINFO, INSTALL_PARAMS, DRVINFO)
+    api.GUID, api.DEVINFO, api.INSTALL_PARAMS, api.DRVINFO, api.DRVDETAIL = (
+        GUID, DEVINFO, INSTALL_PARAMS, DRVINFO, DRVDETAIL)
     api.setupapi, api.newdev, api.cfgmgr = setupapi, newdev, cfgmgr
     return api
 
@@ -208,33 +376,7 @@ def _bind(api, handle, dev, ident) -> None:
     guid = uuid.UUID(_USB_DEVICE_CLASS)
     dev.ClassGuid = api.GUID.from_buffer_copy(guid.bytes_le)
 
-    params = api.INSTALL_PARAMS()
-    params.cbSize = ctypes.sizeof(params)
-    if not api.setupapi.SetupDiGetDeviceInstallParamsW(handle, ctypes.byref(dev),
-                                                       ctypes.byref(params)):
-        raise _failed("prepare the remote", ctypes)
-    params.Flags |= DI_ENUMSINGLEINF
-    params.FlagsEx |= DI_FLAGSEX_ALLOWEXCLUDEDDRVS
-    params.DriverPath = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "INF",
-                                     "winusb.inf")
-    if not api.setupapi.SetupDiSetDeviceInstallParamsW(handle, ctypes.byref(dev),
-                                                       ctypes.byref(params)):
-        raise _failed("prepare the remote", ctypes)
-    if not api.setupapi.SetupDiBuildDriverInfoList(handle, ctypes.byref(dev),
-                                                   SPDIT_CLASSDRIVER):
-        raise _failed("find its own USB driver", ctypes)
-
-    index = 0
-    while True:
-        driver = api.DRVINFO()
-        driver.cbSize = ctypes.sizeof(driver)
-        if not api.setupapi.SetupDiEnumDriverInfoW(handle, ctypes.byref(dev),
-                                                   SPDIT_CLASSDRIVER, index,
-                                                   ctypes.byref(driver)):
-            raise DriverError("Windows' own USB driver was not found on this PC")
-        index += 1
-        if driver.Description == _WINUSB_MODEL:
-            break
+    driver = _generic_winusb(api, handle, dev)
     if not api.setupapi.SetupDiSetSelectedDriverW(handle, ctypes.byref(dev),
                                                   ctypes.byref(driver)):
         raise _failed("switch the remote", ctypes)
@@ -242,6 +384,94 @@ def _bind(api, handle, dev, ident) -> None:
     if not api.newdev.DiInstallDevice(None, handle, ctypes.byref(dev), ctypes.byref(driver),
                                       0, ctypes.byref(reboot)):
         raise _failed("switch the remote", ctypes)
+
+
+def _hardware_ids(api, handle, dev, driver) -> list[str]:
+    """The hardware and compatible IDs a driver entry installs on."""
+    ctypes = api.ctypes
+    size = 8192
+    buffer = ctypes.create_string_buffer(size)
+    detail = api.DRVDETAIL.from_buffer(buffer)
+    detail.cbSize = ctypes.sizeof(api.DRVDETAIL)
+    if not api.setupapi.SetupDiGetDriverInfoDetailW(
+            handle, dev, ctypes.byref(driver), buffer, size, None):
+        return []
+    start = api.DRVDETAIL.HardwareID.offset
+    text = buffer.raw[start:].decode("utf-16-le", "replace")
+    return [part for part in text.split("\0\0", 1)[0].split("\0") if part]
+
+
+def _generic_winusb(api, handle, dev):
+    """Windows' generic WinUSB entry from winusb.inf, as `SP_DRVINFO_DATA`.
+
+    Found by its hardware ID, `USB\\MS_COMP_WINUSB`. Its name is no use: it was matched
+    as "WinUsb Device", which Windows translates, and which Windows 11 does not use, so
+    direct access said "not found" on every Windows 11 and every non-English Windows.
+    `dev` may be None, for the class list of a device set with no device in it.
+    """
+    ctypes = api.ctypes
+    target = ctypes.byref(dev) if dev is not None else None
+    params = api.INSTALL_PARAMS()
+    params.cbSize = ctypes.sizeof(params)
+    if not api.setupapi.SetupDiGetDeviceInstallParamsW(handle, target,
+                                                       ctypes.byref(params)):
+        raise _failed("prepare the remote", ctypes)
+    params.Flags |= DI_ENUMSINGLEINF
+    params.FlagsEx |= DI_FLAGSEX_ALLOWEXCLUDEDDRVS
+    params.DriverPath = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "INF",
+                                     "winusb.inf")
+    if not api.setupapi.SetupDiSetDeviceInstallParamsW(handle, target,
+                                                       ctypes.byref(params)):
+        raise _failed("prepare the remote", ctypes)
+    if not api.setupapi.SetupDiBuildDriverInfoList(handle, target, SPDIT_CLASSDRIVER):
+        raise _failed("find its own USB driver", ctypes)
+
+    seen = []
+    index = 0
+    while True:
+        driver = api.DRVINFO()
+        driver.cbSize = ctypes.sizeof(driver)
+        if not api.setupapi.SetupDiEnumDriverInfoW(handle, target, SPDIT_CLASSDRIVER,
+                                                   index, ctypes.byref(driver)):
+            break
+        index += 1
+        ids = _hardware_ids(api, handle, target, driver)
+        if any(ident.upper() == GENERIC_WINUSB_ID for ident in ids):
+            return driver
+        seen.append(f"{driver.Description} ({', '.join(ids) or 'no IDs'})")
+    # Said in full, so a report from a Windows nobody here has can be acted on.
+    listed = "; ".join(seen) if seen else f"nothing (error {ctypes.get_last_error()})"
+    raise DriverError("Windows' own USB driver was not found on this PC. "
+                      f"winusb.inf offered: {listed}")
+
+
+def generic_driver_check() -> int:
+    """`--driver-check`: find the generic WinUSB entry with no remote plugged in.
+
+    Runs the same lookup direct access does, on a device set with nothing in it, so a
+    build can be checked on a machine with no remote - CI's Windows runners are Windows
+    Server 2025, which is Windows 11 underneath.
+    """
+    if sys.platform != "win32":
+        print("driver-check: not Windows")
+        return 0
+    import uuid
+    api = _api()
+    ctypes = api.ctypes
+    klass = api.GUID.from_buffer_copy(uuid.UUID(_USB_DEVICE_CLASS).bytes_le)
+    handle = api.setupapi.SetupDiCreateDeviceInfoList(ctypes.byref(klass), None)
+    if not handle or handle == INVALID_HANDLE:
+        print(f"driver-check: no device set (error {ctypes.get_last_error()})")
+        return 1
+    try:
+        driver = _generic_winusb(api, handle, None)
+    except DriverError as exc:
+        print(f"driver-check FAILED: {exc}")
+        return 1
+    finally:
+        api.setupapi.SetupDiDestroyDeviceInfoList(handle)
+    print(f"driver-check OK: {driver.Description!r} from {driver.ProviderName!r}")
+    return 0
 
 
 def _remove(api, handle, dev, ident) -> None:
@@ -271,7 +501,14 @@ def _settle(want_winusb: bool, seconds: float = 15.0) -> list[dict]:
 def switch(action: str) -> str:
     """`install` or `restore` for each remote plugged in. Needs an administrator."""
     if not applicable():
-        raise DriverError("Direct access needs Windows 8 or later.")
+        raise DriverError("Only Windows has a driver to switch.")
+    if needs_own_inf():
+        if not _switch_with_own_inf(action):
+            return ("Nothing needed changing." if remotes()
+                    else "No Harmony 900, 1000 or 1100 is plugged in.")
+        found = _settle(want_winusb=action == INSTALL)
+        now = " and ".join(sorted({describe(r) for r in found})) or "not plugged in"
+        return f"The remote now uses {now}."
     api = _api()
     done = []
     for handle, dev, ident in _each_remote(api):
@@ -328,7 +565,7 @@ def run_elevated(action: str) -> tuple[bool, str]:
     kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
     kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
 
-    fd, result_path = tempfile.mkstemp(prefix="afterglow-usb-driver-", suffix=".json")
+    fd, result_path = tempfile.mkstemp(prefix="afterglow-dump-usb-driver-", suffix=".json")
     os.close(fd)
     executable, parameters = _relaunch_command()
     parameters = f'{parameters} --usb-driver {action} --result "{result_path}"'.strip()

@@ -12,6 +12,9 @@ def main(argv=None) -> int:
     if "--usb-driver" in argv:                 # the elevated half of the Windows switch
         from .windows_driver import main as usb_driver
         return usb_driver(argv)
+    if "--driver-check" in argv:               # Windows: finds the generic WinUSB entry
+        from .windows_driver import generic_driver_check
+        return generic_driver_check()
     if "--version" in argv:
         from . import __version__
         print(__version__)
