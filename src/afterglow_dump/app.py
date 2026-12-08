@@ -5,9 +5,11 @@ import datetime
 import threading
 from pathlib import Path
 
-from PyQt6.QtCore import QObject, Qt, pyqtSignal
-from PyQt6.QtGui import QGuiApplication, QIcon, QPixmap
-from PyQt6.QtWidgets import (
+from . import __version__, access, clean, concord
+from .qt import prepare_application
+from .qt.QtCore import QObject, pyqtSignal
+from .qt.QtGui import QGuiApplication, QIcon, QImageReader, QPixmap
+from .qt.QtWidgets import (
     QApplication,
     QDialog,
     QDialogButtonBox,
@@ -21,8 +23,6 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-
-from . import __version__, access, clean, concord
 
 TITLE = "Afterglow Dump"
 NO_OWNER = (
@@ -221,25 +221,33 @@ class Window(QWidget):
 
 
 def window_icon() -> QIcon:
-    """The window icon, from the 256 px drawing.
+    """The window icon: every size in dump-icon.ico, each from its own drawing.
 
-    On X11 it is scaled to 16 to 128 px: X11 drops a window icon bigger than one request,
-    which 256 x 256 alone is, and the window then has none at all. Elsewhere it stays the
-    one 256 px image: on Wayland (KDE Plasma, Qt 6.11) the title bar shows any of them
-    with coloured fringes at its edges, smaller ones more.
+    On X11 without the 256 px one: X11 drops a window icon bigger than one request,
+    which 256 x 256 alone is, and the window then has none at all. On Wayland only the
+    256 px one: there (KDE Plasma, Qt 6.11) the title bar shows any of them with
+    coloured fringes at its edges, smaller ones more.
     """
-    path = str(Path(__file__).parent / "branding" / "dump-icon.png")
-    if QGuiApplication.platformName() != "xcb":
-        return QIcon(path)
-    drawing = QPixmap(path)
+    branding = Path(__file__).parent / "branding"
+    platform = QGuiApplication.platformName()
+    frames = []
+    reader = QImageReader(str(branding / "dump-icon.ico"))
+    for index in range(reader.imageCount()):
+        reader.jumpToImage(index)
+        frame = reader.read()
+        if not frame.isNull():
+            frames.append(frame)
+    if not frames or platform.startswith("wayland"):
+        return QIcon(str(branding / "dump-icon.png"))
     icon = QIcon()
-    for size in (16, 24, 32, 48, 64, 128):
-        icon.addPixmap(drawing.scaled(size, size, Qt.AspectRatioMode.KeepAspectRatio,
-                                      Qt.TransformationMode.SmoothTransformation))
+    for frame in frames:
+        if platform != "xcb" or frame.width() <= 128:
+            icon.addPixmap(QPixmap.fromImage(frame))
     return icon
 
 
 def main():
+    prepare_application()
     app = QApplication([])
     app.setApplicationName(TITLE)
     app.setDesktopFileName("afterglow-dump")

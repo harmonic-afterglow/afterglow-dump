@@ -15,10 +15,9 @@ import tempfile
 import time
 from pathlib import Path
 
-from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QApplication, QMessageBox
-
 from . import windows_driver
+from .qt.QtCore import Qt
+from .qt.QtWidgets import QApplication, QMessageBox
 
 RULE_PATH = "/etc/udev/rules.d/70-afterglow-dump.rules"
 RULE = """\

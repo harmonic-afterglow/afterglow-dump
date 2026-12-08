@@ -23,7 +23,11 @@ _WINUSB_MODEL = "WinUsb Device"
 
 
 def applicable() -> bool:
-    return sys.platform == "win32"
+    """Windows 8 and later: winusb.inf has its generic "WinUsb Device" model from 8 on.
+    On Windows 7 the remote stays on Logitech's driver, which libconcord falls back to
+    (Afterglow switches it there with an INF of its own, which this program does not
+    carry)."""
+    return sys.platform == "win32" and sys.getwindowsversion()[:2] >= (6, 2)
 
 
 # --- SetupAPI ---------------------------------------------------------------------------
@@ -267,7 +271,7 @@ def _settle(want_winusb: bool, seconds: float = 15.0) -> list[dict]:
 def switch(action: str) -> str:
     """`install` or `restore` for each remote plugged in. Needs an administrator."""
     if not applicable():
-        raise DriverError("Only Windows has a driver to switch.")
+        raise DriverError("Direct access needs Windows 8 or later.")
     api = _api()
     done = []
     for handle, dev, ident in _each_remote(api):

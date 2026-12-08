@@ -10,9 +10,14 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
-dependencies = ["PyQt6>=6.5"]
+# The window's Qt is an extra, as in Afterglow: `gui` (PyQt6) for current systems,
+# `gui-legacy` (PyQt5, Qt 5.15) for Windows 7 and macOS 10.13. `afterglow_dump.qt` uses
+# whichever is installed. The command line needs neither.
+dependencies = []
 
 [project.optional-dependencies]
+gui = ["PyQt6>=6.5"]
+gui-legacy = ["PyQt5>=5.15"]
 dev = ["pytest>=7", "ruff>=0.5"]
 
 [project.scripts]
@@ -29,6 +34,10 @@ afterglow_dump = ["branding/*"]
 
 [tool.ruff]
 line-length = 100
+
+[tool.ruff.lint.per-file-ignores]
+# Named after the Qt modules they stand for, as in Afterglow's `afterglow.qt`.
+"src/afterglow_dump/qt/*" = ["N999"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
