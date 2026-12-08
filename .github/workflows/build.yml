@@ -332,8 +332,12 @@ jobs:
                | grep -E "^[[:space:]]+(/opt/homebrew|/usr/local/(Cellar|opt|lib)|/tmp/)"; then
             echo "a bundled library still links outside the app"; exit 1
           fi
-          codesign --force --deep --sign - "$app"
-          codesign --verify --deep --strict "$app"
+          # PyInstaller signs the app ad hoc (arm64 code must carry a signature), as in
+          # Afterglow. Signing it again with --deep left a bundle that would not verify.
+          if ! codesign --verify --deep --strict --verbose=2 "$app"; then
+            find "$app" -type l ! -exec test -e {} \; -print
+            exit 1
+          fi
           # A zip, not a disk image: the app is run once, from wherever it was unpacked.
           # ditto keeps the signature and the bundle's links intact.
           ditto -c -k --keepParent "$app" dist/afterglow-dump-macos-${{ matrix.name }}.zip
