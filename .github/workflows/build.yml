@@ -360,9 +360,12 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
+      # The programs only: not the Windows 7 libconcord and helpers, which the Windows 7
+      # build carries inside it (v0.3.0 published them as files of their own).
       - uses: actions/download-artifact@v8
         with:
           path: files
+          pattern: afterglow-dump-*
           merge-multiple: true
       - run: |
           set -euxo pipefail
