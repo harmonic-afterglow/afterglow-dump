@@ -54,9 +54,11 @@ needs installing.
   Intel): unzip it and open the app - no need to move it to Applications. It is not
   notarized, so the first time macOS refuses: go to System Settings > Privacy & Security
   and choose Open Anyway.
-- **Linux** (`afterglow-dump-linux-x86_64`): make it executable
-  (`chmod +x afterglow-dump-linux-x86_64`) and run it. If the remote cannot be opened
-  yet, it offers to allow it, which asks for your password once.
+- **Linux** (`afterglow-dump-linux-x86_64.AppImage`, or `-aarch64.AppImage` for 64-bit
+  ARM): an AppImage, which runs on Ubuntu 20.04, Debian 11 and anything newer. Make it
+  executable (`chmod +x afterglow-dump-linux-x86_64.AppImage`) and run it. Where FUSE is
+  missing, run it with `--appimage-extract-and-run`. If the remote cannot be opened yet,
+  it offers to allow it, which asks for your password once.
 
 Every Harmony remote that connects over USB and that Concordance can read should work.
 It has been tested with a Harmony 900; Afterglow, which reads remotes the same way, has
@@ -72,10 +74,19 @@ read many more.
 Needs Python 3.11 or later with PyQt6, and libconcord from Afterglow's fork of
 Concordance ([harmonic-afterglow/concordance](https://github.com/harmonic-afterglow/concordance),
 branch `usbnet-link`), which reaches the Harmony 900, 1000 and 1100 over USB without any
-driver. `.github/workflows/build.yml` builds all three systems.
+driver. `.github/workflows/build.yml` builds for every system and architecture Afterglow
+does, with Afterglow's scripts in `packaging/`.
 
     pip install -e ".[dev]"
     pytest
+
+The Linux AppImage is built in an Ubuntu 20.04 container, so that it runs on older
+systems too:
+
+    podman run --rm -v "$PWD:/src" -w /src ubuntu:20.04 packaging/linux/build-bundle.sh
+
+The icon is drawn in `src/afterglow_dump/branding/dump-icon.svg`;
+`packaging/make-icons.sh` makes the `.png`, `.ico` and `.icns` from it.
 
 ## License
 
