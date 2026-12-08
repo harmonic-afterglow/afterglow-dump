@@ -355,6 +355,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           path: files
@@ -367,7 +368,29 @@ jobs:
           test -f afterglow-dump-macos-arm64.zip
           sha256sum * > SHA256SUMS
           cat SHA256SUMS
+      # The release page: the tag's own message, a few lines on what is new, then the
+      # checksums. A tag without a message is not released.
+      - name: Write the release notes
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 origin "+refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"
+          git tag -l --format='%(contents:body)' "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+            echo "the tag ${GITHUB_REF_NAME} has no message to publish"; exit 1
+          fi
+          {
+            echo
+            echo "### Checksums (SHA-256)"
+            echo
+            echo '```'
+            cat files/SHA256SUMS
+            echo '```'
+          } >> "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
       - uses: softprops/action-gh-release@v3
         with:
           files: files/*
+          body_path: ${{ runner.temp }}/notes.md
+          name: Afterglow Dump ${{ github.ref_name }}
           prerelease: ${{ contains(github.ref_name, '-') }}
+          fail_on_unmatched_files: true
