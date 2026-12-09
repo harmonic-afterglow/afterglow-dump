@@ -255,8 +255,23 @@ jobs:
   # built for the macOS they were poured on, which is why they are not used. The legacy
   # Intel build is Qt 5.15 for macOS 10.13 High Sierra, the oldest that Qt, Python and
   # Xcode can still all target.
+  # The Icon Composer icon, compiled once for every macOS build. It needs Xcode 26's
+  # actool, which belongs on macOS 26: on the macOS 15 Apple Silicon runner it crashed in
+  # the agent that renders the icon, with every Xcode 26 there, though not every time.
+  # Compiled for the oldest macOS any build claims (10.13), so it suits them all.
+  icon:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+      - run: packaging/macos/app-icon.sh packaging/macos/afterglow-dump.icon 10.13 /tmp/app-icon
+      - uses: actions/upload-artifact@v7
+        with:
+          name: app-icon
+          path: /tmp/app-icon
+          if-no-files-found: error
+
   macos:
-    needs: test
+    needs: [test, icon]
     strategy:
       fail-fast: false
       matrix:
@@ -303,12 +318,10 @@ jobs:
           "/Library/Frameworks/Python.framework/Versions/${minor}/bin/python${minor}" \
             -m venv /tmp/build-venv
           echo "/tmp/build-venv/bin" >> "$GITHUB_PATH"
-      # The Icon Composer icon needs Xcode 26's actool; the script picks it for this step
-      # only, and everything else keeps the runner's default Xcode.
-      - name: Compile the app icon
-        run: |
-          packaging/macos/app-icon.sh packaging/macos/afterglow-dump.icon \
-            "${{ matrix.target }}" /tmp/app-icon
+      - uses: actions/download-artifact@v8
+        with:
+          name: app-icon
+          path: /tmp/app-icon
       - name: Build
         env:
           AFTERGLOW_DUMP_LIBCONCORD: /tmp/libconcord-out/libconcord.6.dylib
