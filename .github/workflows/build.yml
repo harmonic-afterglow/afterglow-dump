@@ -303,9 +303,16 @@ jobs:
           "/Library/Frameworks/Python.framework/Versions/${minor}/bin/python${minor}" \
             -m venv /tmp/build-venv
           echo "/tmp/build-venv/bin" >> "$GITHUB_PATH"
+      # The Icon Composer icon needs Xcode 26's actool; the script picks it for this step
+      # only, and everything else keeps the runner's default Xcode.
+      - name: Compile the app icon
+        run: |
+          packaging/macos/app-icon.sh packaging/macos/afterglow-dump.icon \
+            "${{ matrix.target }}" /tmp/app-icon
       - name: Build
         env:
           AFTERGLOW_DUMP_LIBCONCORD: /tmp/libconcord-out/libconcord.6.dylib
+          AFTERGLOW_DUMP_MACOS_APP_ICON: /tmp/app-icon
           AFTERGLOW_DUMP_MACOS_MIN: ${{ matrix.target }}
           MACOSX_DEPLOYMENT_TARGET: ${{ matrix.target }}
         run: |
@@ -325,6 +332,11 @@ jobs:
           cd /tmp && env -i HOME="$HOME" PATH=/usr/bin:/bin \
             "$GITHUB_WORKSPACE/$app/Contents/MacOS/afterglow-dump" --self-check
           cd "$GITHUB_WORKSPACE"
+          # The macOS icon: Assets.car where macOS 26 looks, named by CFBundleIconName,
+          # and the .icns older systems use.
+          test -s "$app/Contents/Resources/Assets.car"
+          test -s "$app/Contents/Resources/afterglow-dump.icns"
+          test "$(plutil -extract CFBundleIconName raw "$app/Contents/Info.plist")" = afterglow-dump
           # Nothing may still point into Homebrew or the build directory: those paths do
           # not exist on a user's Mac.
           if find "$app" \( -name '*.dylib' -o -name '*.so' \) -type f -print0 \

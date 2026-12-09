@@ -112,16 +112,31 @@ if sys.platform.startswith("linux"):
     collected = COLLECT(exe, analysis.binaries, analysis.datas, upx=False,
                         name="afterglow-dump")
 elif sys.platform == "darwin":
+    # The icon is the macOS design from Icon Composer (packaging/macos/afterglow-dump.icon),
+    # when packaging/macos/app-icon.sh has compiled it into AFTERGLOW_DUMP_MACOS_APP_ICON:
+    # Assets.car for macOS 26 and later, named by CFBundleIconName, and an .icns for older
+    # systems. Assets.car rides in as data, which PyInstaller places in Contents/Resources
+    # before it signs, so nothing is signed twice. Without that folder (a build on a Mac
+    # without Xcode 26) it is dump-icon.icns, which macOS 26 shows in a grey frame.
+    icon = str(BRANDING / "dump-icon.icns")
+    icon_plist = {}
+    app_datas = analysis.datas
+    if os.environ.get("AFTERGLOW_DUMP_MACOS_APP_ICON"):
+        compiled_icon = Path(os.environ["AFTERGLOW_DUMP_MACOS_APP_ICON"])
+        icon = str(compiled_icon / "afterglow-dump.icns")
+        app_datas = analysis.datas + [("Assets.car", str(compiled_icon / "Assets.car"), "DATA")]
+        icon_plist = {"CFBundleIconName": "afterglow-dump"}
     exe = EXE(pyz, analysis.scripts, [], exclude_binaries=True, name="afterglow-dump",
-              console=False, icon=str(BRANDING / "dump-icon.icns"))
-    collected = COLLECT(exe, analysis.binaries, analysis.datas, name="afterglow-dump")
-    app = BUNDLE(collected, name="Afterglow Dump.app", icon=str(BRANDING / "dump-icon.icns"),
+              console=False, icon=icon)
+    collected = COLLECT(exe, analysis.binaries, app_datas, name="afterglow-dump")
+    app = BUNDLE(collected, name="Afterglow Dump.app", icon=icon,
                  bundle_identifier="io.github.harmonic-afterglow.afterglow-dump",
                  version=os.environ.get("AFTERGLOW_DUMP_VERSION", "0.0.0"),
                  info_plist={"NSHighResolutionCapable": True,
                              # What the build was made for; minos.py checks every binary.
                              "LSMinimumSystemVersion":
-                                 os.environ.get("AFTERGLOW_DUMP_MACOS_MIN", "11.0")})
+                                 os.environ.get("AFTERGLOW_DUMP_MACOS_MIN", "11.0"),
+                             **icon_plist})
 else:
     exe = EXE(pyz, analysis.scripts, analysis.binaries, analysis.datas, [],
               name="afterglow-dump", console=sys.platform != "win32", upx=False,
