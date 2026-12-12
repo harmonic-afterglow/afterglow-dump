@@ -1,7 +1,8 @@
 """The Qt binding Afterglow Dump runs on: PyQt6, or PyQt5 for older systems.
 
-As Afterglow's `afterglow.qt`. Qt 6 needs Windows 10 and macOS 11; Qt 5.15 runs on
-Windows 7 and macOS 10.13, which many Harmony owners' computers still are. The window is
+As Afterglow's `afterglow.qt`. Qt 6 needs Windows 10 (and, at the Qt 6.11 the Mac
+builds use, macOS 13); Qt 5.15 runs on Windows 7 and macOS 10.13, which many Harmony
+owners' computers still are. The window is
 written against PyQt6 and imports Qt only from here - `from .qt.QtWidgets import
 QDialog` - so the same code runs on either; what it uses is the same in both.
 

@@ -11,7 +11,7 @@
 #   podman run --rm -v "$PWD:/src" -w /src ubuntu:20.04 packaging/linux/build-bundle.sh
 #
 # Python is not the system's 3.8: uv installs a standalone 3.13 (glibc 2.17 and up).
-# PyQt6 is 6.7.1, as on macOS: the last release whose aarch64 wheels need glibc 2.28,
+# PyQt6 is 6.7.1: the last release whose aarch64 wheels need glibc 2.28,
 # below 20.04's. Later ones need 2.39 there, which Ubuntu 22.04 and Debian 12 lack.
 set -euxo pipefail
 : "${CONCORDANCE_REPO:=https://github.com/harmonic-afterglow/concordance}"

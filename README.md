@@ -55,8 +55,9 @@ needs installing.
   direct access, so there it brings a small driver file of Afterglow's for Windows' own
   USB driver; it is not signed, so Windows asks once whether to install it anyway.
 - **macOS** (`afterglow-dump-macos-arm64.zip` for Apple Silicon, `-x86_64.zip` for
-  Intel, both for macOS 11 Big Sur and later; `-x86_64-legacy.zip` for Intel Macs on
-  macOS 10.13 High Sierra to 10.15): unzip it and open the app - no need to move it to
+  Intel, both for macOS 13 Ventura and later; `-x86_64-legacy.zip` for a Mac on macOS
+  10.13 High Sierra to 12, built for Intel - an Apple Silicon Mac on macOS 11 or 12 runs
+  it through Rosetta): unzip it and open the app - no need to move it to
   Applications. It is not notarized, so the first time macOS refuses: go to System
   Settings > Privacy & Security (System Preferences > Security & Privacy before macOS 13)
   and choose Open Anyway.

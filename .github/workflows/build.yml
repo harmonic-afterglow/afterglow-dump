@@ -250,11 +250,16 @@ jobs:
 
   # As Afterglow's bundle: libconcord and its libraries built here for the oldest macOS
   # the app claims (packaging/macos/build-libconcord.sh), python.org's Python (built for
-  # older systems than the runner's), Qt 6.7, the last for macOS 11, and every binary in
-  # the app checked against that by packaging/macos/minos.py. Homebrew's libraries are
-  # built for the macOS they were poured on, which is why they are not used. The legacy
-  # Intel build is Qt 5.15 for macOS 10.13 High Sierra, the oldest that Qt, Python and
-  # Xcode can still all target.
+  # older systems than the runner's), and every binary in the app checked against that
+  # by packaging/macos/minos.py. Homebrew's libraries are built for the macOS they were
+  # poured on, which is why they are not used.
+  #
+  # The Qt 6 builds need macOS 13. They were held at Qt 6.7, the last for 11, but Qt 6.7
+  # draws wrongly on macOS 26: progress bars not at all, push buttons square, tabs
+  # clipped (QTBUG-138947, -138699, -138700). The fixes came in Qt 6.10, which needs 13.
+  # PyQt6-Qt6 is pinned with PyQt6, so the Qt inside is the one named here. Macs on
+  # 10.13 to 12 take the legacy Intel build (Rosetta on Apple Silicon): Qt 5.15 for
+  # macOS 10.13 High Sierra, the oldest that Qt, Python and Xcode can still all target.
   # The Icon Composer icon, compiled once for every macOS build. It needs Xcode 26's
   # actool, which belongs on macOS 26: on the macOS 15 Apple Silicon runner it crashed in
   # the agent that renders the icon, with every Xcode 26 there, though not every time.
@@ -279,15 +284,15 @@ jobs:
           - runner: macos-15
             arch: arm64
             name: arm64
-            target: "11.0"
-            install: '".[gui]" PyQt6==6.7.1'
+            target: "13.0"
+            install: '".[gui]" PyQt6==6.11.0 PyQt6-Qt6==6.11.2'
             required: true
           # Intel Macs, best effort: GitHub and Homebrew are dropping them.
           - runner: macos-15-intel
             arch: x86_64
             name: x86_64
-            target: "11.0"
-            install: '".[gui]" PyQt6==6.7.1'
+            target: "13.0"
+            install: '".[gui]" PyQt6==6.11.0 PyQt6-Qt6==6.11.2'
             required: false
           - runner: macos-15-intel
             arch: x86_64

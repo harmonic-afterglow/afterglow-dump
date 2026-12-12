@@ -133,9 +133,11 @@ elif sys.platform == "darwin":
                  bundle_identifier="io.github.harmonic-afterglow.afterglow-dump",
                  version=os.environ.get("AFTERGLOW_DUMP_VERSION", "0.0.0"),
                  info_plist={"NSHighResolutionCapable": True,
-                             # What the build was made for; minos.py checks every binary.
+                             # What the build was made for: 13.0 for the Qt 6
+                             # builds, 10.13 for the legacy Intel one. minos.py
+                             # checks every binary against it.
                              "LSMinimumSystemVersion":
-                                 os.environ.get("AFTERGLOW_DUMP_MACOS_MIN", "11.0"),
+                                 os.environ.get("AFTERGLOW_DUMP_MACOS_MIN", "13.0"),
                              **icon_plist})
 else:
     exe = EXE(pyz, analysis.scripts, analysis.binaries, analysis.datas, [],
