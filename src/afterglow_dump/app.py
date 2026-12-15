@@ -30,6 +30,11 @@ NO_OWNER = (
     "This remote's configuration does not record its owner's name or Logitech account, so "
     "there was nothing personal of that kind to remove. The copy was still searched for "
     "email addresses.")
+NO_LIBRARY = (
+    "This copy of Afterglow Dump cannot reach a remote: the part that talks to it over "
+    "USB (libconcord) is missing. Nothing is wrong with the remote or the cable.\n\n"
+    "Use the download from the releases page, which includes it. Cleaning an existing "
+    "backup works in this copy as it is.")
 UNKNOWN_FORMAT = (
     "Afterglow Dump did not find your details where it knows to look, so it searched the "
     "whole file instead. It cannot promise it found every place they are kept - check "
@@ -137,6 +142,13 @@ class Window(QWidget):
 
     # backing up -------------------------------------------------------------------------
     def do_backup(self):
+        # Asked first: without the library there is no use in the driver step or in
+        # choosing where to save, and the failure after them blamed the cable.
+        if not concord.available():
+            self.status.setText("Backing up is not possible with this copy of Afterglow "
+                                "Dump.")
+            QMessageBox.warning(self, TITLE, NO_LIBRARY)
+            return
         if not access.ready(self):
             return
         stamp = datetime.datetime.now().astimezone().date().isoformat()
@@ -170,7 +182,8 @@ class Window(QWidget):
             # a remote with nothing to read, or a message that already says what to try,
             # gets no "check it is plugged in"
             if said not in (concord.DAMAGED, concord.UNREADABLE) \
-                    and concord.NOT_CONNECTED not in said:
+                    and concord.NOT_CONNECTED not in said \
+                    and not isinstance(error, concord.NotAvailable):
                 said += ("\n\nCheck the remote is plugged in and its screen says it is "
                          "connected, then try again.")
             QMessageBox.critical(self, TITLE, said)
