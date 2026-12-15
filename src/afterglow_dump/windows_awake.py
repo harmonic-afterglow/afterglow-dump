@@ -50,6 +50,10 @@ def applicable() -> bool:
 # them: only where it was seen. A 688 measured on Windows 10, and an 895 and an AV-100
 # that took no command until they were plugged in again. Other remotes use the same USB
 # ids, so they are offered it too.
+#
+# The list of record is Afterglow's: `windows_keep_awake` in its
+# src/afterglow/library/remotes/models.json (and `usb.windows_keep_awake` in a remote's
+# profile.json). This is a copy by hand - add an id there first, then here.
 HARDWARE_IDS = ("VID_0400&PID_C359", "VID_046D&PID_C110", "VID_046D&PID_C112")
 
 

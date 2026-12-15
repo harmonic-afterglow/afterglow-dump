@@ -8,8 +8,8 @@ from pathlib import Path
 
 from . import __version__, access, clean, concord
 from .qt import prepare_application
-from .qt.QtCore import QObject, Qt, QTimer, pyqtSignal
-from .qt.QtGui import QGuiApplication, QIcon, QImageReader, QPalette, QPixmap
+from .qt.QtCore import QEvent, QObject, Qt, QTimer, pyqtSignal
+from .qt.QtGui import QColor, QGuiApplication, QIcon, QImageReader, QPalette, QPixmap
 from .qt.QtWidgets import (
     QApplication,
     QDialog,
@@ -44,14 +44,69 @@ UNKNOWN_FORMAT = (
     "with the person you share it with first.")
 
 
+def _luminance(colour: QColor) -> float:
+    def channel(value: int) -> float:
+        value /= 255
+        return value / 12.92 if value <= 0.03928 else ((value + 0.055) / 1.055) ** 2.4
+    return (0.2126 * channel(colour.red()) + 0.7152 * channel(colour.green())
+            + 0.0722 * channel(colour.blue()))
+
+
+def contrast(one: QColor, other: QColor) -> float:
+    """The contrast ratio of two colours, 1 to 21, as WCAG counts it."""
+    lighter, darker = sorted((_luminance(one), _luminance(other)), reverse=True)
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+def quiet_colour(palette: QPalette) -> QColor:
+    """The colour of the quiet text: the palette's text colour taken most of the way
+    from its window colour, and further if that is what it takes to keep 4.5 to 1
+    against the window. Qt's own placeholder colour is the text at half strength, which
+    on Windows' light palette came out paler than the fixed grey it replaced."""
+    text = palette.color(QPalette.ColorRole.WindowText)
+    window = palette.color(QPalette.ColorRole.Window)
+    share = 0.6
+    while True:
+        mixed = QColor(*(round(t * share + w * (1 - share)) for t, w in (
+            (text.red(), window.red()), (text.green(), window.green()),
+            (text.blue(), window.blue()))))
+        if share >= 1 or contrast(mixed, window) >= 4.5:
+            return mixed
+        share = min(1.0, share + 0.05)
+
+
+class Hint(QLabel):
+    """Quieter text under a button. Its colour is made from the palette, not a fixed
+    grey: it reads on a dark window as on a light one, and is made again when the
+    system switches between them while the window is open."""
+
+    def __init__(self, text: str):
+        super().__init__(text)
+        self.setWordWrap(True)
+        self._colouring = False
+        self._colour()
+
+    def _colour(self):
+        self._colouring = True
+        try:
+            # Only this one colour is the label's own: the rest stays inherited, so a
+            # change of the application's palette still reaches it.
+            palette = QPalette()
+            palette.setColor(QPalette.ColorRole.WindowText,
+                             quiet_colour(QGuiApplication.palette()))
+            self.setPalette(palette)
+        finally:
+            self._colouring = False
+
+    def changeEvent(self, event):
+        if not self._colouring and event.type() in (
+                QEvent.Type.PaletteChange, QEvent.Type.ApplicationPaletteChange):
+            self._colour()
+        super().changeEvent(event)
+
+
 def _hint(text: str) -> QLabel:
-    """Quieter text under a button. Its colour is a role of the palette, not a fixed
-    grey: it reads on a dark window as on a light one, and follows the system switching
-    between them while the window is open - a style sheet's colour did neither."""
-    label = QLabel(text)
-    label.setWordWrap(True)
-    label.setForegroundRole(QPalette.ColorRole.PlaceholderText)
-    return label
+    return Hint(text)
 
 
 class ExtraDialog(QDialog):
