@@ -120,3 +120,28 @@ def test_the_window_grows_for_the_ask_and_shrinks_back_when_it_goes(qapp):
     qapp.processEvents()
     assert abs(window.height() - idle) <= 2
     window.close()
+
+
+def test_a_shorter_status_line_leaves_no_gap_whichever_path_set_it(qapp, monkeypatch):
+    from afterglow_dump import app, concord
+    from afterglow_dump.qt.QtWidgets import QMessageBox
+    monkeypatch.setattr(concord, "available", lambda: False)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a: None)
+    window = app.Window()
+    window.show()
+    for _ in range(3):
+        qapp.processEvents()
+
+    def fitted():
+        window.layout().activate()
+        return window.layout().totalHeightForWidth(window.width())
+    window.do_backup()                           # two lines of status become one
+    for _ in range(3):
+        qapp.processEvents()
+    assert window.status.text().startswith("Backing up is not possible")
+    assert window.height() == fitted()
+    window._backed_up(None, concord.Cancelled())
+    for _ in range(3):
+        qapp.processEvents()
+    assert window.height() == fitted()
+    window.close()

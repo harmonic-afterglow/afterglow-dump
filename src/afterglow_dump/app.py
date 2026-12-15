@@ -240,11 +240,17 @@ class Window(QWidget):
             self.resize(self.width(), self.layout().totalHeightForWidth(self.width()))
         QTimer.singleShot(0, fit)
 
+    def _status(self, text: str):
+        """Set the status line, and fit the window to it: a shorter line than the one
+        before left a gap under it otherwise (first seen on the missing-libconcord
+        path, where two lines become one)."""
+        self.status.setText(text)
+        self._fit()
+
     def _say(self, text: str):
         """An ordinary status line: whatever was being asked for has happened."""
         self.ask.setVisible(False)
-        self.status.setText(text)
-        self._fit()
+        self._status(text)
 
     def _waiting(self, text: str):
         """What libconcord's wait says: an ask to replug stands out, the rest is status."""
@@ -252,9 +258,8 @@ class Window(QWidget):
         if what is None:
             self._say(text)
             return
-        self.status.setText("Waiting for the remote.")
         self.ask.ask(what, text)
-        self._fit()
+        self._status("Waiting for the remote.")
 
     def _busy(self, busy: bool):
         if not busy:
@@ -270,7 +275,7 @@ class Window(QWidget):
 
     def _cancel(self):
         self.cancel.setEnabled(False)
-        self.status.setText("Cancelling...")
+        self._status("Cancelling...")
         concord.cancel()
 
     # backing up -------------------------------------------------------------------------
@@ -278,7 +283,7 @@ class Window(QWidget):
         # Asked first: without the library there is no use in the driver step or in
         # choosing where to save, and the failure after them blamed the cable.
         if not concord.available():
-            self.status.setText("Backing up is not possible with this copy of Afterglow "
+            self._status("Backing up is not possible with this copy of Afterglow "
                                 "Dump.")
             QMessageBox.warning(self, TITLE, NO_LIBRARY)
             return
@@ -292,7 +297,7 @@ class Window(QWidget):
             return
         self._target = Path(target)
         self._busy(True)
-        self.status.setText("Connecting to the remote... (this can take up to 20 seconds)")
+        self._status("Connecting to the remote... (this can take up to 20 seconds)")
 
         def work():
             try:
@@ -307,10 +312,10 @@ class Window(QWidget):
     def _backed_up(self, identity, error):
         self._busy(False)
         if isinstance(error, concord.Cancelled):
-            self.status.setText("Cancelled. Nothing was saved.")
+            self._status("Cancelled. Nothing was saved.")
             return
         if error:
-            self.status.setText("The backup did not work.")
+            self._status("The backup did not work.")
             said = str(error)
             # a remote with nothing to read, or a message that already says what to try,
             # gets no "check it is plugged in"
@@ -322,7 +327,7 @@ class Window(QWidget):
             QMessageBox.critical(self, TITLE, said)
             return
         self.last_dump = self._target
-        self.status.setText(f"Saved a backup of your {identity['model']} "
+        self._status(f"Saved a backup of your {identity['model']} "
                             f"({identity['bytes']:,} bytes) to {self._target.name}.")
         answer = QMessageBox.question(self, TITLE, "Your backup is saved. Make a copy to "
                                       "share as well?")
@@ -357,7 +362,7 @@ class Window(QWidget):
         except (clean.NotShareable, ValueError, OSError) as exc:
             QMessageBox.critical(self, TITLE, str(exc))
             return
-        self.status.setText(f"Saved {Path(target).name}.")
+        self._status(f"Saved {Path(target).name}.")
         removed = "\n".join(f"- {line}" for line in result.lines()) or "- Nothing was found"
         if not result.records_owner:
             found = (f"Removed from the copy:\n\n{removed}\n\n" if result.lines() else "")
