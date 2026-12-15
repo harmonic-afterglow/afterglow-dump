@@ -8,7 +8,7 @@ from pathlib import Path
 from . import __version__, access, clean, concord
 from .qt import prepare_application
 from .qt.QtCore import QObject, pyqtSignal
-from .qt.QtGui import QGuiApplication, QIcon, QImageReader, QPixmap
+from .qt.QtGui import QGuiApplication, QIcon, QImageReader, QPalette, QPixmap
 from .qt.QtWidgets import (
     QApplication,
     QDialog,
@@ -36,9 +36,12 @@ UNKNOWN_FORMAT = (
 
 
 def _hint(text: str) -> QLabel:
+    """Quieter text under a button. Its colour is a role of the palette, not a fixed
+    grey: it reads on a dark window as on a light one, and follows the system switching
+    between them while the window is open - a style sheet's colour did neither."""
     label = QLabel(text)
     label.setWordWrap(True)
-    label.setStyleSheet("color: gray;")
+    label.setForegroundRole(QPalette.ColorRole.PlaceholderText)
     return label
 
 
