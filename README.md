@@ -9,7 +9,7 @@ people share help it support more remotes.
 ## Using it
 
 1. Plug the remote in with its USB cable and wait until its screen says it is connected.
-2. Press **Back up my remote…** and choose where to save. This is your remote exactly as
+2. Press **Back up my remote...** and choose where to save. This is your remote exactly as
    it is: keep it, it is how you get back to where you started. It is private.
 3. When the backup is saved, it offers to **make a copy to share**. For a Harmony 900 or
    1100 you can type the name and email you used with Logitech (optional) so it can look
