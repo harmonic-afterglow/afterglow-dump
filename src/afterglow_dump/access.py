@@ -13,12 +13,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
 from . import windows_awake, windows_driver
-from .qt.QtCore import Qt
-from .qt.QtWidgets import QApplication, QMessageBox
+from .qt.QtCore import QEventLoop, Qt, QTimer
+from .qt.QtWidgets import QMessageBox, QProgressDialog
 
 RULE_PATH = "/etc/udev/rules.d/70-afterglow-dump.rules"
 RULE = """\
@@ -109,12 +110,47 @@ KEEP_SEVERAL = (
 NO_PERMISSION = "Nothing was changed: Windows did not get permission."
 
 
-def _elevated(action: str) -> tuple[bool, str]:
-    QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-    try:
-        return windows_driver.run_elevated(action)
-    finally:
-        QApplication.restoreOverrideCursor()
+WAITING = "Waiting for Windows to allow the change..."
+NO_ANSWER = ("Windows did not say whether the change was made. Unplug the remote, plug it "
+             "back in, and try again.")
+
+
+def _elevated(parent, action: str) -> tuple[bool, str]:
+    """Do `action` elevated, off the interface thread, with a small window saying it is
+    working. `run_elevated` waits for the administrator prompt for as long as it is left
+    open and then for the device to restart, up to 15 seconds more: called on the
+    interface thread, the window was frozen and Windows called it "Not responding".
+
+    There is no Cancel: the prompt is Windows' own and cannot be taken back from here,
+    and once it is answered the change is under way in another process - stopping the
+    wait would leave it running with nothing to report it. Saying no at the prompt is
+    the way out."""
+    dialog = QProgressDialog(WAITING, None, 0, 0, parent)
+    dialog.setWindowTitle(TITLE)
+    dialog.setWindowModality(Qt.WindowModality.WindowModal)
+    dialog.setWindowFlag(Qt.WindowType.WindowCloseButtonHint, False)
+    dialog.setMinimumDuration(0)
+    dialog.setCancelButton(None)
+    outcome = {}
+    loop = QEventLoop()
+
+    def work():
+        try:
+            outcome["result"] = windows_driver.run_elevated(action)
+        except Exception as exc:                                   # noqa: BLE001
+            outcome["result"] = (False, f"{type(exc).__name__}: {exc}")
+
+    thread = threading.Thread(target=work, name="elevated", daemon=True)
+    thread.start()
+    timer = QTimer()
+    timer.timeout.connect(lambda: loop.quit() if not thread.is_alive() else None)
+    timer.start(100)
+    dialog.show()
+    loop.exec()
+    timer.stop()
+    dialog.close()
+    dialog.deleteLater()
+    return outcome.get("result") or (False, NO_ANSWER)
 
 
 def _sleepers() -> list[dict]:
@@ -145,7 +181,7 @@ def _offer_to_keep_awake(parent) -> None:
     if box.clickedButton() is not keep:
         _not_now.append(True)
         return
-    ok, message = _elevated(windows_awake.KEEP_AWAKE)
+    ok, message = _elevated(parent, windows_awake.KEEP_AWAKE)
     # Said only when it did not happen: when it did, the backup that follows shows it.
     if message == windows_driver.CANCELLED:
         _tell(parent, NO_PERMISSION)
@@ -168,7 +204,7 @@ def _windows_ready(parent) -> bool:
             "and more reliable than Logitech's.\n\nTurn on direct access? Windows asks "
             "for administrator permission once."):
         return True          # Logitech's driver may still work
-    ok, message = _elevated(windows_driver.INSTALL)
+    ok, message = _elevated(parent, windows_driver.INSTALL)
     if message == windows_driver.CANCELLED:
         return True
     if not ok:
