@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime
+import sys
 import threading
 from pathlib import Path
 
@@ -249,12 +250,22 @@ def window_icon() -> QIcon:
     return icon
 
 
+def set_application_icon(app) -> None:
+    """The icon windows and the taskbar show. Not in the macOS app: there Qt's window
+    icon becomes the Dock's, over the icon the bundle carries for macOS (the Icon
+    Composer one, compiled into it), and a Mac title bar shows no icon anyway. Run from
+    source on a Mac there is no bundle icon, so it is still set: better than Python's."""
+    if sys.platform == "darwin" and getattr(sys, "frozen", False):
+        return
+    app.setWindowIcon(window_icon())
+
+
 def main():
     prepare_application()
     app = QApplication([])
     app.setApplicationName(TITLE)
     app.setDesktopFileName("afterglow-dump")
-    app.setWindowIcon(window_icon())
+    set_application_icon(app)
     window = Window()
     window.show()
     return app.exec()
