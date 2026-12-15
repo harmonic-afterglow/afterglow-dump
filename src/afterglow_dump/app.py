@@ -8,7 +8,7 @@ from pathlib import Path
 
 from . import __version__, access, clean, concord
 from .qt import prepare_application
-from .qt.QtCore import QObject, pyqtSignal
+from .qt.QtCore import QObject, Qt, pyqtSignal
 from .qt.QtGui import QGuiApplication, QIcon, QImageReader, QPalette, QPixmap
 from .qt.QtWidgets import (
     QApplication,
@@ -16,11 +16,14 @@ from .qt.QtWidgets import (
     QDialogButtonBox,
     QFileDialog,
     QFormLayout,
+    QFrame,
+    QHBoxLayout,
     QLabel,
     QLineEdit,
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QStyle,
     QVBoxLayout,
     QWidget,
 )
@@ -81,8 +84,42 @@ class ExtraDialog(QDialog):
         return tuple(value for value in (name, email, *name.split()) if value)
 
 
+class Ask(QFrame):
+    """Something the person has to do before the backup can go on - unplug the remote,
+    plug it back in - set apart from the status line: a framed box with the warning
+    sign, what to do in bold and why under it. As a line of the status text it read
+    like the progress messages around it, and the backup sat waiting unnoticed."""
+
+    def __init__(self):
+        super().__init__()
+        self.setFrameShape(QFrame.Shape.StyledPanel)
+        row = QHBoxLayout(self)
+        sign = QLabel()
+        side = self.fontMetrics().height() * 2
+        sign.setPixmap(self.style().standardIcon(
+            QStyle.StandardPixmap.SP_MessageBoxWarning).pixmap(side, side))
+        sign.setAlignment(Qt.AlignmentFlag.AlignTop)
+        row.addWidget(sign)
+        words = QVBoxLayout()
+        self.what, self.why = QLabel(), QLabel()
+        font = self.what.font()
+        font.setBold(True)
+        self.what.setFont(font)
+        for label in (self.what, self.why):
+            label.setWordWrap(True)
+            words.addWidget(label)
+        row.addLayout(words, 1)
+        self.setVisible(False)
+
+    def ask(self, what: str, why: str):
+        self.what.setText(what)
+        self.why.setText(why)
+        self.setVisible(True)
+
+
 class _Signals(QObject):
     status = pyqtSignal(str)
+    wait = pyqtSignal(str)
     finished = pyqtSignal(object, object)       # result, error
 
 
@@ -93,7 +130,8 @@ class Window(QWidget):
         self.last_dump: Path | None = None
         self._target: Path | None = None
         self.signals = _Signals()
-        self.signals.status.connect(lambda text: self.status.setText(text))
+        self.signals.status.connect(self._say)
+        self.signals.wait.connect(self._waiting)
         self.signals.finished.connect(self._backed_up)
 
         layout = QVBoxLayout(self)
@@ -101,6 +139,8 @@ class Window(QWidget):
                              "to say it is connected, then press Back up my remote.")
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
+        self.ask = Ask()
+        layout.addWidget(self.ask)
         self.progress = QProgressBar()
         self.progress.setRange(0, 0)
         self.progress.setTextVisible(False)      # Windows keeps room for one otherwise
@@ -128,7 +168,23 @@ class Window(QWidget):
         layout.addWidget(_hint(f"Version {__version__}"))
         self.setFixedWidth(self.fontMetrics().averageCharWidth() * 62)
 
+    def _say(self, text: str):
+        """An ordinary status line: whatever was being asked for has happened."""
+        self.ask.setVisible(False)
+        self.status.setText(text)
+
+    def _waiting(self, text: str):
+        """What libconcord's wait says: an ask to replug stands out, the rest is status."""
+        what = concord.replug_ask(text)
+        if what is None:
+            self._say(text)
+            return
+        self.status.setText("Waiting for the remote.")
+        self.ask.ask(what, text)
+
     def _busy(self, busy: bool):
+        if not busy:
+            self.ask.setVisible(False)
         self.backup.setEnabled(not busy)
         self.share.setEnabled(not busy)
         self.progress.setVisible(busy)
@@ -165,7 +221,7 @@ class Window(QWidget):
             try:
                 result = concord.dump(self._target,
                                       lambda stage, *_: self.signals.status.emit(f"{stage}..."),
-                                      self.signals.status.emit)
+                                      self.signals.wait.emit)
                 self.signals.finished.emit(result, None)
             except Exception as exc:                               # noqa: BLE001
                 self.signals.finished.emit(None, exc)

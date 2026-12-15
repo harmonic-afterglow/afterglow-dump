@@ -49,6 +49,20 @@ REPLUG_BACK = ("The remote was unplugged. Plug it back in, and Afterglow Dump wi
                "as soon as it appears.")
 REPLUG_REMIND_UNPLUG = "Still waiting: unplug the remote and plug it back in ({left} left)."
 REPLUG_REMIND_PLUG = "Still waiting: plug the remote back in ({left} left)."
+ASK_UNPLUG = "Unplug the remote and plug it back in"
+ASK_PLUG = "Plug the remote back in"
+
+
+def replug_ask(text: str) -> str | None:
+    """What a wait asks the person to do, in a few words, for a window to set apart
+    from its ordinary status lines; None for a wait that asks nothing of them."""
+    if text == REPLUG_ASK or text.startswith(REPLUG_REMIND_UNPLUG.split("(")[0]):
+        return ASK_UNPLUG
+    if text == REPLUG_BACK or text.startswith(REPLUG_REMIND_PLUG.split("(")[0]):
+        return ASK_PLUG
+    return None
+
+
 NOT_CONNECTED = ("If the remote is plugged in, it has most likely not finished connecting "
                  "yet. Wait a few seconds and try again; if it still will not connect after "
                  "20 seconds, unplug it and plug it back in.")

@@ -1,7 +1,8 @@
 """Making sure this program may open the remote before it tries.
 
-Windows: the remote needs Windows' own USB driver ("direct access") instead of
-Logitech's, which `windows_driver` switches with one administrator prompt.
+Windows: a 900, 1000 or 1100 needs Windows' own USB driver ("direct access") instead
+of Logitech's, which `windows_driver` switches with one administrator prompt; an older
+HID remote has to be kept from being put to sleep (`windows_awake`), one prompt too.
 Linux: the signed-in user needs access to the remote's USB device, which a one-line udev
 rule gives, installed with one password prompt. macOS needs nothing.
 """
@@ -15,7 +16,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import windows_driver
+from . import windows_awake, windows_driver
 from .qt.QtCore import Qt
 from .qt.QtWidgets import QApplication, QMessageBox
 
@@ -83,7 +84,77 @@ def _linux_ready(parent) -> bool:
     return True
 
 
+# "Not now" holds until the window is closed: asking before every backup would be
+# nagging. Nothing is stored, so the next start asks again.
+_not_now = []
+# One remote, and several: (title, text, more, button).
+_UNDO = "Nothing else on the PC changes, and it can be put back (the README says how)."
+KEEP_ONE = (
+    "Keep the remote awake?",
+    ("Windows puts this remote to sleep a few seconds after each use, and it answers "
+     "again only after it is unplugged and plugged back in."),
+    ("Keep it awake changes one power setting of this remote on this USB port, after "
+     f"asking for administrator permission. {_UNDO}\n\nWithout it, Afterglow Dump asks "
+     "you to unplug the remote and plug it back in when it does not answer."),
+    "Keep it awake")
+KEEP_SEVERAL = (
+    "Keep the remotes awake?",
+    ("Windows puts these remotes to sleep a few seconds after each use, and they answer "
+     "again only after they are unplugged and plugged back in."),
+    ("Keep them awake changes one power setting of each of these remotes on its USB "
+     f"port, after asking for administrator permission. {_UNDO}\n\nWithout it, "
+     "Afterglow Dump asks you to unplug a remote and plug it back in when it does not "
+     "answer."),
+    "Keep them awake")
+NO_PERMISSION = "Nothing was changed: Windows did not get permission."
+
+
+def _elevated(action: str) -> tuple[bool, str]:
+    QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+    try:
+        return windows_driver.run_elevated(action)
+    finally:
+        QApplication.restoreOverrideCursor()
+
+
+def _sleepers() -> list[dict]:
+    """The plugged-in remotes Windows puts to sleep; none off Windows."""
+    try:
+        return windows_awake.remotes()
+    except Exception:                                              # noqa: BLE001
+        return []
+
+
+def _offer_to_keep_awake(parent) -> None:
+    """Offer to stop Windows putting a HID remote to sleep. The backup goes ahead
+    either way: without it the window asks for the remote to be plugged in again when
+    it has stopped answering."""
+    found = _sleepers()
+    if _not_now or not windows_awake.needs_step(found):
+        return
+    several = sum(1 for remote in found if not remote["awake"]) > 1
+    title, text, more, button = KEEP_SEVERAL if several else KEEP_ONE
+    box = QMessageBox(parent)
+    box.setIcon(QMessageBox.Icon.Question)
+    box.setWindowTitle(title)
+    box.setText(text)
+    box.setInformativeText(more)
+    keep = box.addButton(button, QMessageBox.ButtonRole.AcceptRole)
+    box.addButton("Not now", QMessageBox.ButtonRole.RejectRole)
+    box.exec()
+    if box.clickedButton() is not keep:
+        _not_now.append(True)
+        return
+    ok, message = _elevated(windows_awake.KEEP_AWAKE)
+    # Said only when it did not happen: when it did, the backup that follows shows it.
+    if message == windows_driver.CANCELLED:
+        _tell(parent, NO_PERMISSION)
+    elif not ok:
+        _tell(parent, f"Nothing was changed.\n\n{message}", warn=True)
+
+
 def _windows_ready(parent) -> bool:
+    _offer_to_keep_awake(parent)
     try:
         found = windows_driver.remotes()
     except Exception:                                              # noqa: BLE001
@@ -97,11 +168,7 @@ def _windows_ready(parent) -> bool:
             "and more reliable than Logitech's.\n\nTurn on direct access? Windows asks "
             "for administrator permission once."):
         return True          # Logitech's driver may still work
-    QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-    try:
-        ok, message = windows_driver.run_elevated(windows_driver.INSTALL)
-    finally:
-        QApplication.restoreOverrideCursor()
+    ok, message = _elevated(windows_driver.INSTALL)
     if message == windows_driver.CANCELLED:
         return True
     if not ok:

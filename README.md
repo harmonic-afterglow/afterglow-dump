@@ -20,7 +20,16 @@ If the remote does not answer, it says so after a few seconds. Some remotes only
 for a moment after they are plugged in: it then asks you to unplug the remote and plug it
 back in, and connects the moment it is back. Cancel stops the wait.
 
-Already have a backup? **Clean an existing backup…** makes the copy to share from it.
+On Windows the usual reason is that Windows puts an older Harmony to sleep a few seconds
+after it was last used, and those remotes do not wake up again until they are plugged in
+anew. When such a remote is plugged in, Afterglow Dump offers to **keep it awake**: one
+power setting of that remote on that USB port, changed after Windows asks for
+administrator permission. Nothing else on the PC changes. To put it back, with the
+remote plugged into the same USB port, run `afterglow-dump-windows-x86_64.exe
+--usb-driver allow-sleep` from a Command Prompt opened as administrator, or use
+Settings > Remote connection in Afterglow.
+
+Already have a backup? **Clean an existing backup...** makes the copy to share from it.
 
 Afterglow Dump never connects to the internet and sends nothing anywhere: you decide
 what to share, and with whom.
