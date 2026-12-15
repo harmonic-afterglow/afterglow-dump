@@ -58,3 +58,25 @@ def test_any_other_failure_still_says_to_check_the_remote(qapp, monkeypatch):
     window = app.Window()
     window._backed_up(None, concord.RemoteError("Could not identify the remote: error 1"))
     assert "Check the remote is plugged in" in said[0]
+
+
+def test_the_window_grows_for_the_ask_and_shrinks_back_when_it_goes(qapp):
+    from afterglow_dump import app, concord
+    window = app.Window()
+    window.show()
+    said = window.status.text()
+    window._fit()
+    qapp.processEvents()
+    qapp.processEvents()
+    idle = window.height()
+    window._busy(True)
+    window._waiting(concord.REPLUG_ASK)
+    qapp.processEvents()
+    qapp.processEvents()
+    assert window.height() > idle + window.ask.height() // 2
+    window._busy(False)
+    window.status.setText(said)
+    qapp.processEvents()
+    qapp.processEvents()
+    assert abs(window.height() - idle) <= 2
+    window.close()

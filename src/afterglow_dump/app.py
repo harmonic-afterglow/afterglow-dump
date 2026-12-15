@@ -8,7 +8,7 @@ from pathlib import Path
 
 from . import __version__, access, clean, concord
 from .qt import prepare_application
-from .qt.QtCore import QObject, Qt, pyqtSignal
+from .qt.QtCore import QObject, Qt, QTimer, pyqtSignal
 from .qt.QtGui import QGuiApplication, QIcon, QImageReader, QPalette, QPixmap
 from .qt.QtWidgets import (
     QApplication,
@@ -168,10 +168,21 @@ class Window(QWidget):
         layout.addWidget(_hint(f"Version {__version__}"))
         self.setFixedWidth(self.fontMetrics().averageCharWidth() * 62)
 
+    def _fit(self):
+        """As tall as what is showing needs, and no taller. The window grows by itself
+        when the ask, the bar and Cancel appear, but nothing made it shrink when they
+        went: it stayed tall, the lines under the buttons spread over the gap. After
+        the pending show and hide events, hence the timer."""
+        def fit():
+            self.layout().activate()
+            self.resize(self.width(), self.layout().totalHeightForWidth(self.width()))
+        QTimer.singleShot(0, fit)
+
     def _say(self, text: str):
         """An ordinary status line: whatever was being asked for has happened."""
         self.ask.setVisible(False)
         self.status.setText(text)
+        self._fit()
 
     def _waiting(self, text: str):
         """What libconcord's wait says: an ask to replug stands out, the rest is status."""
@@ -181,6 +192,7 @@ class Window(QWidget):
             return
         self.status.setText("Waiting for the remote.")
         self.ask.ask(what, text)
+        self._fit()
 
     def _busy(self, busy: bool):
         if not busy:
@@ -190,6 +202,7 @@ class Window(QWidget):
         self.progress.setVisible(busy)
         self.cancel.setVisible(busy)
         self.cancel.setEnabled(True)
+        self._fit()
 
     def _cancel(self):
         self.cancel.setEnabled(False)
