@@ -11,6 +11,7 @@ import ctypes
 import ctypes.util
 import os
 import queue
+import re
 import shutil
 import sys
 import tempfile
@@ -49,6 +50,20 @@ REPLUG_BACK = ("The remote was unplugged. Plug it back in, and Afterglow Dump wi
                "as soon as it appears.")
 REPLUG_REMIND_UNPLUG = "Still waiting: unplug the remote and plug it back in ({left} left)."
 REPLUG_REMIND_PLUG = "Still waiting: plug the remote back in ({left} left)."
+ASK_UNPLUG = "Unplug the remote and plug it back in"
+ASK_PLUG = "Plug the remote back in"
+
+
+def replug_ask(text: str) -> str | None:
+    """What a wait asks the person to do, in a few words, for a window to set apart
+    from its ordinary status lines; None for a wait that asks nothing of them."""
+    if text == REPLUG_ASK or text.startswith(REPLUG_REMIND_UNPLUG.split("(")[0]):
+        return ASK_UNPLUG
+    if text == REPLUG_BACK or text.startswith(REPLUG_REMIND_PLUG.split("(")[0]):
+        return ASK_PLUG
+    return None
+
+
 NOT_CONNECTED = ("If the remote is plugged in, it has most likely not finished connecting "
                  "yet. Wait a few seconds and try again; if it still will not connect after "
                  "20 seconds, unplug it and plug it back in.")
@@ -220,10 +235,26 @@ def _staged():
                       "folder such as C:\\Temp.")
 
 
+def flowing(text: str) -> str:
+    """Text as a window can wrap it. libconcord breaks its longer messages into lines
+    for a terminal; in an alert those breaks landed in the middle of sentences, at a
+    width that is not the box's. The lines of a paragraph are joined; a blank line
+    still parts two paragraphs, and so does a line that opens with a label of its own
+    ("NOTE: ..."), which is a new thought with no full stop before it."""
+    text = re.sub(r"\n(?=[A-Z]{3,}: )", "\n\n", text.replace("\r\n", "\n").strip())
+    paragraphs = re.split(r"\n[ \t]*\n", text)
+    return "\n\n".join(" ".join(paragraph.split()) for paragraph in paragraphs)
+
+
+def _said(lib, err) -> str:
+    """What libconcord says about an error, or its number when it says nothing."""
+    message = lib.lc_strerror(err)
+    return flowing(message.decode(errors="replace")) if message else f"error {err}"
+
+
 def _check(lib, err, what):
     if err:
-        message = lib.lc_strerror(err)
-        raise RemoteError(f"{what}: {message.decode() if message else f'error {err}'}")
+        raise RemoteError(f"{what}: {_said(lib, err)}")
 
 
 class _Session:
@@ -238,9 +269,7 @@ class _Session:
     def connect(self):
         err = self.lib.init_concord()
         if err:
-            message = self.lib.lc_strerror(err)
-            raise RemoteError(f"Could not find the remote: "
-                              f"{message.decode() if message else f'error {err}'}"
+            raise RemoteError(f"Could not find the remote: {_said(self.lib, err)}"
                               f"\n\n{NOT_CONNECTED}")
         self.open = True
 

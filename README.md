@@ -1,103 +1,62 @@
-# Afterglow Dump
+<a href="https://github.com/harmonic-afterglow/afterglow"><img src="src/afterglow_dump/branding/dump-icon.svg" alt="Afterglow Dump" width="100" align="right"></a>
 
-Back up a Logitech Harmony remote, and make a copy of the backup that is safe to share.
 
-Made by the [Afterglow](https://github.com/harmonic-afterglow/afterglow) project, which
-builds configurations for Harmony remotes now that Logitech's service is gone. Copies
-people share help it support more remotes.
+[![Discord](https://img.shields.io/badge/-updates-5865f2?logo=discord&logoColor=white&labelColor=gray)](https://discord.gg/GEUdc2FfRH)
+      <h1>Afterglow Dump</h1> <!-- removes underline under the h1 -->
+
+
+**Back up a Logitech Harmony remote, and make a copy of the backup that is safe to share.**
+
+Afterglow Dump reads the configuration off your remote over USB and saves it as a file:
+keep it as your way back to the setup you have now, or send a copy to the
+[Afterglow](https://github.com/harmonic-afterglow/afterglow) project, which uses shared
+copies to support more remotes. It only reads - nothing is ever written to the remote.
+It never connects to the internet and sends nothing anywhere.
+
+> [!WARNING]
+> Not affiliated with, endorsed by, or connected to Logitech. *Harmony* and *Logitech*
+> are trademarks of Logitech International S.A.
+
+## Download
+
+Get the build for your system from [Releases](../../releases). Nothing else needs installing.
+
+- **Windows** - 10 and 11; a separate build covers Windows 7, 8 and 32-bit Windows.
+- **macOS** - 13 Ventura and later, Apple Silicon or Intel; a separate build covers
+  macOS 10.13 to 12. The app is not notarized, so the first time go to
+  **System Settings > Privacy & Security** and choose **Open Anyway**.
+- **Linux** - an AppImage for x86_64 or 64-bit ARM (Ubuntu 20.04, Debian 11 or newer).
+  Make it executable (`chmod +x`) and run it.
 
 ## Using it
 
 1. Plug the remote in with its USB cable and wait until its screen says it is connected.
-2. Press **Back up my remote…** and choose where to save. This is your remote exactly as
-   it is: keep it, it is how you get back to where you started. It is private.
-3. When the backup is saved, it offers to **make a copy to share**. For a Harmony 900 or
-   1100 you can type the name and email you used with Logitech (optional) so it can look
-   for them everywhere; no other remote's configuration records them, so for those it
-   does not ask.
+2. Press **Back up my remote...** and choose where to save. This file is your remote
+   exactly as it is - keep it private.
+3. When it is saved, say yes to **make a copy to share**. Already have a backup?
+   **Clean an existing backup...** does the same from the file.
 
-If the remote does not answer, it says so after a few seconds. Some remotes only listen
-for a moment after they are plugged in: it then asks you to unplug the remote and plug it
-back in, and connects the moment it is back. Cancel stops the wait.
+If the remote does not answer, Afterglow Dump may ask you to unplug it and plug it back
+in; some remotes only listen for a moment after they are plugged in.
 
-Already have a backup? **Clean an existing backup…** makes the copy to share from it.
+**What the copy to share leaves out:** your name, your Logitech account ID and email
+addresses, replaced by filler of the same length so nothing else in the file moves. Your
+devices, activities and buttons stay - they are what makes the copy useful. For a Harmony
+900 or 1100 you can also type the name and email you used with Logitech, and it searches
+the whole file for them. If it cannot be sure it found everything, it says so.
 
-Afterglow Dump never connects to the internet and sends nothing anywhere: you decide
-what to share, and with whom.
+## Which remotes?
 
-## What the copy to share leaves out
+Any Harmony that connects over USB and whose configuration Concordance can read back
+should work. A remote that does not allow reading
+its configuration is told apart, and nothing on it is changed.
 
-Your name, your Logitech account ID and email addresses. Your devices, activities and
-buttons stay - they are what makes a copy useful.
+## Running from source
 
-- In the zip-based format of the Harmony 900, 1000 and 1100, it cleans the places the
-  owner is recorded, and any name, email, phone, address or account field. Only the 900's
-  and 1100's configurations have been found to record the owner.
-- In every format it then searches the whole file for what it found and for what you
-  typed, as whole words and in the text encodings these files use.
-- Everything is replaced by a filler of exactly the same length, so nothing else in the
-  file moves.
-
-If the format is one it does not know, or it found nothing in the usual places, it tells
-you it cannot be sure it found everything - check with whoever you share it with.
-
-## Download
-
-Get the file for your system from the [Releases](../../releases) page. Nothing else
-needs installing.
-
-- **Windows** (`afterglow-dump-windows-x86_64.exe`): run it. For a Harmony 900, 1000 or
-  1100 it offers to turn on *direct access* the first time: it then talks to the remote
-  through a USB driver that comes with Windows, which is faster and more reliable than
-  Logitech's. Windows asks for administrator permission once. Needs Windows 10 or later.
-- **Windows 7 and 8, or 32-bit Windows** (`afterglow-dump-windows7-x86.exe`): the same,
-  on Qt 5, for Windows 7 SP1 and anything newer. Windows 7 has no ready-made entry for
-  direct access, so there it brings a small driver file of Afterglow's for Windows' own
-  USB driver; it is not signed, so Windows asks once whether to install it anyway.
-- **macOS** (`afterglow-dump-macos-arm64.zip` for Apple Silicon, `-x86_64.zip` for
-  Intel, both for macOS 13 Ventura and later; `-x86_64-legacy.zip` for a Mac on macOS
-  10.13 High Sierra to 12, built for Intel - an Apple Silicon Mac on macOS 11 or 12 runs
-  it through Rosetta): unzip it and open the app - no need to move it to
-  Applications. It is not notarized, so the first time macOS refuses: go to System
-  Settings > Privacy & Security (System Preferences > Security & Privacy before macOS 13)
-  and choose Open Anyway.
-- **Linux** (`afterglow-dump-linux-x86_64.AppImage`, or `-aarch64.AppImage` for 64-bit
-  ARM): an AppImage, which runs on Ubuntu 20.04, Debian 11 and anything newer. Make it
-  executable (`chmod +x afterglow-dump-linux-x86_64.AppImage`) and run it. Where FUSE is
-  missing, run it with `--appimage-extract-and-run`. If the remote cannot be opened yet,
-  it offers to allow it, which asks for your password once.
-
-Every Harmony remote that connects over USB and that Concordance can read should work.
-It has been tested with a Harmony 900; Afterglow, which reads remotes the same way, has
-read many more.
-
-## Command line
-
-    afterglow-dump --backup my-remote.ezhex
-    afterglow-dump --share my-remote.ezhex my-copy.ezhex [--name "Your Name"] [--email you@example.com]
-
-## Building
-
-Needs Python 3.11 or later with PyQt6 (the `gui` extra) or, for the legacy builds,
-PyQt5 (`gui-legacy`; `AFTERGLOW_DUMP_QT=pyqt5` picks it when both are installed); the
-command line needs neither. And libconcord from Afterglow's fork of
-Concordance ([harmonic-afterglow/concordance](https://github.com/harmonic-afterglow/concordance),
-branch `usbnet-link`), which reaches the Harmony 900, 1000 and 1100 over USB without any
-driver. `.github/workflows/build.yml` builds for every system and architecture Afterglow
-does, with Afterglow's scripts in `packaging/`.
-
-    pip install -e ".[gui,dev]"
-    pytest
-
-The Linux AppImage is built in an Ubuntu 20.04 container, so that it runs on older
-systems too:
-
-    podman run --rm -v "$PWD:/src" -w /src ubuntu:20.04 packaging/linux/build-bundle.sh
-
-The icon is drawn in `src/afterglow_dump/branding/dump-icon.svg`, with its own simpler
-drawings for 16, 24 and 32 px (`dump-icon-16.svg` and so on); `packaging/make-icons.sh`
-makes the `.png`, `.ico` and `.icns` from them.
+`pip install -e ".[gui,dev]"`, then `afterglow-dump` to run and `pytest` to test. Backing
+up needs libconcord from [Afterglow's Concordance fork](https://github.com/harmonic-afterglow/concordance).
 
 ## License
 
-GPL-3.0-or-later.
+GPL-3.0-or-later. The gear on the settings button is from Google's Material Symbols,
+Apache License 2.0 (`src/afterglow_dump/symbols/NOTICE.md`).
