@@ -103,14 +103,14 @@ class Window(QWidget):
         self.cancel.clicked.connect(self._cancel)
         layout.addWidget(self.cancel)
 
-        self.backup = QPushButton("Back up my remote…")
+        self.backup = QPushButton("Back up my remote...")
         self.backup.setDefault(True)
         self.backup.clicked.connect(self.do_backup)
         layout.addWidget(self.backup)
         layout.addWidget(_hint("Saves your remote exactly as it is - keep that file "
                                "private. Then it offers to make a copy you can share."))
         layout.addSpacing(8)
-        self.share = QPushButton("Clean an existing backup…")
+        self.share = QPushButton("Clean an existing backup...")
         self.share.clicked.connect(lambda: self.do_share())
         layout.addWidget(self.share)
         layout.addWidget(_hint("Already have a backup? Make a copy of it to share, with "
@@ -128,7 +128,7 @@ class Window(QWidget):
 
     def _cancel(self):
         self.cancel.setEnabled(False)
-        self.status.setText("Cancelling…")
+        self.status.setText("Cancelling...")
         concord.cancel()
 
     # backing up -------------------------------------------------------------------------
@@ -143,12 +143,12 @@ class Window(QWidget):
             return
         self._target = Path(target)
         self._busy(True)
-        self.status.setText("Connecting to the remote… (this can take up to 20 seconds)")
+        self.status.setText("Connecting to the remote... (this can take up to 20 seconds)")
 
         def work():
             try:
                 result = concord.dump(self._target,
-                                      lambda stage, *_: self.signals.status.emit(f"{stage}…"),
+                                      lambda stage, *_: self.signals.status.emit(f"{stage}..."),
                                       self.signals.status.emit)
                 self.signals.finished.emit(result, None)
             except Exception as exc:                               # noqa: BLE001
