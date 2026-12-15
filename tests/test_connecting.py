@@ -89,3 +89,47 @@ def test_a_damaged_configuration_is_said_plainly(monkeypatch, tmp_path):
 def test_a_remote_libconcord_cannot_name_is_named_by_its_skin():
     assert concord.model_name(58) == "Harmony 620"
     assert concord.model_name(250) is None
+
+
+# --- what libconcord says, in an alert -------------------------------------------------
+
+CONNECT = (b"Error connecting or finding the remote\nNOTE: if you recently plugged in "
+           b"your remote and you have a newer remote, you\nmay need to wait a few "
+           b"additional seconds for your remote to be fully connected.")
+
+
+def test_lines_broken_for_a_terminal_are_joined_and_paragraphs_kept():
+    assert concord.flowing("one line") == "one line"
+    assert concord.flowing("broken in\nthe middle,\n  twice") == "broken in the middle, twice"
+    assert concord.flowing("first\npart\n\nsecond\r\npart\n") == "first part\n\nsecond part"
+    assert concord.flowing(CONNECT.decode()) == (
+        "Error connecting or finding the remote\n\nNOTE: if you recently plugged in your "
+        "remote and you have a newer remote, you may need to wait a few additional seconds "
+        "for your remote to be fully connected.")
+
+
+def test_a_remote_that_is_not_found_is_said_without_breaks_inside_a_sentence():
+    class NoRemote(FakeLib):
+        def init_concord(self):
+            return 5
+
+        def lc_strerror(self, err):
+            return CONNECT
+
+    with pytest.raises(concord.RemoteError) as caught:
+        concord._Session(NoRemote([]), None, None).connect()
+    said = str(caught.value)
+    assert said.startswith("Could not find the remote: Error connecting or finding")
+    assert said.endswith(concord.NOT_CONNECTED)
+    for paragraph in said.split("\n\n"):
+        assert "\n" not in paragraph
+    assert len(said.split("\n\n")) == 3
+
+
+def test_an_error_libconcord_has_no_words_for_is_its_number():
+    class Silent(FakeLib):
+        def lc_strerror(self, err):
+            return None
+
+    with pytest.raises(concord.RemoteError, match="Reading: error 7"):
+        concord._check(Silent([]), 7, "Reading")

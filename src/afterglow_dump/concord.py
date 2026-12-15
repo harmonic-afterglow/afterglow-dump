@@ -11,6 +11,7 @@ import ctypes
 import ctypes.util
 import os
 import queue
+import re
 import shutil
 import sys
 import tempfile
@@ -234,10 +235,26 @@ def _staged():
                       "folder such as C:\\Temp.")
 
 
+def flowing(text: str) -> str:
+    """Text as a window can wrap it. libconcord breaks its longer messages into lines
+    for a terminal; in an alert those breaks landed in the middle of sentences, at a
+    width that is not the box's. The lines of a paragraph are joined; a blank line
+    still parts two paragraphs, and so does a line that opens with a label of its own
+    ("NOTE: ..."), which is a new thought with no full stop before it."""
+    text = re.sub(r"\n(?=[A-Z]{3,}: )", "\n\n", text.replace("\r\n", "\n").strip())
+    paragraphs = re.split(r"\n[ \t]*\n", text)
+    return "\n\n".join(" ".join(paragraph.split()) for paragraph in paragraphs)
+
+
+def _said(lib, err) -> str:
+    """What libconcord says about an error, or its number when it says nothing."""
+    message = lib.lc_strerror(err)
+    return flowing(message.decode(errors="replace")) if message else f"error {err}"
+
+
 def _check(lib, err, what):
     if err:
-        message = lib.lc_strerror(err)
-        raise RemoteError(f"{what}: {message.decode() if message else f'error {err}'}")
+        raise RemoteError(f"{what}: {_said(lib, err)}")
 
 
 class _Session:
@@ -252,9 +269,7 @@ class _Session:
     def connect(self):
         err = self.lib.init_concord()
         if err:
-            message = self.lib.lc_strerror(err)
-            raise RemoteError(f"Could not find the remote: "
-                              f"{message.decode() if message else f'error {err}'}"
+            raise RemoteError(f"Could not find the remote: {_said(self.lib, err)}"
                               f"\n\n{NOT_CONNECTED}")
         self.open = True
 
