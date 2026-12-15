@@ -6,7 +6,7 @@ import sys
 import threading
 from pathlib import Path
 
-from . import __version__, access, clean, concord
+from . import __version__, access, clean, concord, settings
 from .qt import prepare_application
 from .qt.QtCore import QEvent, QObject, Qt, QTimer, pyqtSignal
 from .qt.QtGui import QColor, QGuiApplication, QIcon, QImageReader, QPalette, QPixmap
@@ -220,7 +220,14 @@ class Window(QWidget):
         layout.addWidget(_hint("Already have a backup? Make a copy of it to share, with "
                                "your name, account ID and email addresses removed."))
         layout.addSpacing(8)
-        layout.addWidget(_hint(f"Version {__version__}"))
+        foot = QHBoxLayout()
+        foot.addWidget(_hint(f"Version {__version__}"), 1)
+        # Only where there is something to set: nothing on Linux and macOS.
+        self.settings = settings.button() if settings.applicable() else None
+        if self.settings is not None:
+            self.settings.clicked.connect(lambda: settings.open_settings(self))
+            foot.addWidget(self.settings)
+        layout.addLayout(foot)
         self.setFixedWidth(self.fontMetrics().averageCharWidth() * 62)
 
     def _fit(self):
@@ -254,6 +261,8 @@ class Window(QWidget):
             self.ask.setVisible(False)
         self.backup.setEnabled(not busy)
         self.share.setEnabled(not busy)
+        if self.settings is not None:            # not while the remote is being read:
+            self.settings.setEnabled(not busy)   # the change restarts the device
         self.progress.setVisible(busy)
         self.cancel.setVisible(busy)
         self.cancel.setEnabled(True)

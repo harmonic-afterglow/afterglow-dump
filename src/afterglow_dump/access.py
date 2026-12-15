@@ -89,7 +89,7 @@ def _linux_ready(parent) -> bool:
 # nagging. Nothing is stored, so the next start asks again.
 _not_now = []
 # One remote, and several: (title, text, more, button).
-_UNDO = "Nothing else on the PC changes, and it can be put back (the README says how)."
+_UNDO = "Nothing else on the PC changes, and it can be put back in Settings (the gear in this window)."
 KEEP_ONE = (
     "Keep the remote awake?",
     ("Windows puts this remote to sleep a few seconds after each use, and it answers "

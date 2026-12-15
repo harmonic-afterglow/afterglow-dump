@@ -56,10 +56,14 @@ OTHER = "PyQt5" if API == "PyQt6" else "PyQt6"
 UNUSED = ("QtNetwork", "QtQml", "QtQuick", "QtPdf", "QtSvg", "QtOpenGL", "QtMultimedia",
           "QtSql", "QtTest", "QtXml", "QtPrintSupport", "QtVirtualKeyboard", "QtWebSockets")
 BRANDING = ROOT / "src" / "afterglow_dump" / "branding"
+SYMBOLS = ROOT / "src" / "afterglow_dump" / "symbols"
 analysis = Analysis([str(ROOT / "packaging" / "main.py")], pathex=[str(ROOT / "src")],
                     binaries=binaries,
-                    datas=[(str(BRANDING / name), "afterglow_dump/branding")
-                           for name in ("dump-icon.png", "dump-icon.ico")],
+                    datas=[*((str(BRANDING / name), "afterglow_dump/branding")
+                             for name in ("dump-icon.png", "dump-icon.ico")),
+                           # the settings gear (Material Symbols) with its licence
+                           *((str(file), "afterglow_dump/symbols")
+                             for file in sorted(SYMBOLS.iterdir()))],
                     excludes=["unittest", "pydoc", "test", "tkinter", OTHER,
                               *(f"{API}.{module}" for module in UNUSED)])
 

@@ -30,7 +30,7 @@ version = {attr = "afterglow_dump.__version__"}
 where = ["src"]
 
 [tool.setuptools.package-data]
-afterglow_dump = ["branding/*"]
+afterglow_dump = ["branding/*", "symbols/*"]
 
 [tool.ruff]
 line-length = 100

@@ -301,7 +301,7 @@ def test_the_offer_is_plain_ascii_and_says_what_it_changes_and_that_it_can_be_un
     assert box.buttons == ["Keep it awake", "Not now"]
     assert "one power setting of this remote on this USB port" in box.informative
     assert "administrator permission" in box.informative
-    assert "put back" in box.informative
+    assert "put back in Settings" in box.informative
     assert "unplug the remote and plug it back in" in box.informative
 
 

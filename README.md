@@ -24,10 +24,11 @@ On Windows the usual reason is that Windows puts an older Harmony to sleep a few
 after it was last used, and those remotes do not wake up again until they are plugged in
 anew. When such a remote is plugged in, Afterglow Dump offers to **keep it awake**: one
 power setting of that remote on that USB port, changed after Windows asks for
-administrator permission. Nothing else on the PC changes. To put it back, with the
-remote plugged into the same USB port, run `afterglow-dump-windows-x86_64.exe
---usb-driver allow-sleep` from a Command Prompt opened as administrator, or use
-Settings > Remote connection in Afterglow.
+administrator permission. Nothing else on the PC changes. The gear button in the window
+opens **Settings**, where it can be turned on and off, with the remote plugged into the
+same USB port. The same from a Command Prompt opened as administrator:
+`afterglow-dump-windows-x86_64.exe --usb-driver allow-sleep` (or `keep-awake`); and
+Settings > Remote connection in Afterglow does it too.
 
 Already have a backup? **Clean an existing backup...** makes the copy to share from it.
 
@@ -109,4 +110,5 @@ makes the `.png`, `.ico` and `.icns` from them.
 
 ## License
 
-GPL-3.0-or-later.
+GPL-3.0-or-later. The gear on the settings button is from Google's Material Symbols,
+Apache License 2.0 (`src/afterglow_dump/symbols/NOTICE.md`).
